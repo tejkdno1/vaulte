@@ -60,6 +60,10 @@ pub fn run_check_for_test(
 
 pub fn ensure_check(state_dir: &Path, digest: &str) -> Result<CheckReport, EngineError> {
     if let Ok(report) = load_check(state_dir) {
+        if report.digest == digest && !report.failed_to_run.is_empty() {
+            // A failed check stays failed until the owner runs check again.
+            return Ok(report);
+        }
         if cache_is_fresh(
             &Engine::workspace_root(),
             &report,
@@ -71,18 +75,47 @@ pub fn ensure_check(state_dir: &Path, digest: &str) -> Result<CheckReport, Engin
             return Ok(refreshed);
         }
     }
-    // A failed check stays failed until the owner runs check again.
-    let test = load_test(state_dir)?;
-    if test.digest != digest {
-        return Err(EngineError::Message(
-            "the latest check does not match the approved image".into(),
-        ));
+    if let Ok(test) = load_test(state_dir) {
+        if test.digest == digest {
+            if let Some(cached) = load_cached(&Engine::workspace_root(), digest, &test.app_dir) {
+                write_json(&check_path(state_dir), &cached)?;
+                return Ok(cached);
+            }
+            return run_check_for_test(state_dir, &test, None, None);
+        }
     }
-    if let Some(cached) = load_cached(&Engine::workspace_root(), digest, &test.app_dir) {
+    // Rollback deploys a previously approved digest. Use that digest's own check.
+    if let Some(cached) = load_cached_for_digest(&Engine::workspace_root(), digest) {
         write_json(&check_path(state_dir), &cached)?;
         return Ok(cached);
     }
-    run_check_for_test(state_dir, &test, None, None)
+    if let Some(stale) = load_cached_report(&Engine::workspace_root(), digest) {
+        if Path::new(&stale.app_dir).is_dir() {
+            let test = TestRecord {
+                digest: digest.to_string(),
+                destinations: Vec::new(),
+                mode: "record".into(),
+                used_test_key: true,
+                fake_data: true,
+                app_dir: stale.app_dir,
+            };
+            return run_check_for_test(state_dir, &test, None, None);
+        }
+    }
+    Err(EngineError::Message(
+        "the latest check does not match the approved image".into(),
+    ))
+}
+
+fn load_cached_report(workspace: &Path, digest: &str) -> Option<vaulte_checks::CheckReport> {
+    let path = vaulte_checks::cache_path(workspace, digest);
+    let text = fs::read_to_string(path).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn load_cached_for_digest(workspace: &Path, digest: &str) -> Option<vaulte_checks::CheckReport> {
+    let report = load_cached_report(workspace, digest)?;
+    load_cached(workspace, digest, &report.app_dir)
 }
 
 pub fn require_gate(state_dir: &Path, digest: &str) -> Result<CheckReport, EngineError> {

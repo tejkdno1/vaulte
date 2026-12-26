@@ -24,7 +24,7 @@ pub use gate::{
     run_check_for_test,
 };
 pub use guarded::{BoxStartOptions, GuardConfig, GuardedBox, FRONT_HOST_PORT};
-pub use https::{ca_cert_path, ensure_local_cert, CADDY_IMAGE, HTTPS_HOST_PORT};
+pub use https::{ca_cert_path, caddy_listen_port, ensure_local_cert, CADDY_IMAGE, HTTPS_HOST_PORT};
 pub use wireguard::{docker_handshake_check, prepare_wireguard, wg_dir, WG_IMAGE};
 pub use vaulte_checks::{CheckReport, Finding, GateDecision, OverrideRecord, Severity};
 pub use profile::{

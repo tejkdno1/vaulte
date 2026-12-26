@@ -2,7 +2,7 @@
 
 Linux is untested. Nothing is approved for production.
 
-This finish ran `cargo check` and unit tests only. Docker break tests and full scans were not run. See `docs/UNTESTED.md`. Do not treat this milestone as verified on this Mac until those tests run.
+This Mac catch-up ran `cargo check`, unit tests, and the milestone 5 Docker break tests. See `docs/UNTESTED.md`. A Mac pass is still a development result only.
 
 ## What runs
 

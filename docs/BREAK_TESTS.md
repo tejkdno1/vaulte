@@ -71,17 +71,17 @@ The review test checks that new outside destinations are listed first and are no
 
 | ID | Attempt | Expected result |
 |---|---|---|
-| P1 | Open the boxed app through the front proxy | The app page loads on `127.0.0.1:18080`. |
+| P1 | Open the boxed app through the HTTPS door | The app page loads on `127.0.0.1:18443` with the local test certificate. |
 | P2 | Bind the front proxy on all interfaces | Refused. The published address is localhost only. |
 | P3 | Connect from the app straight to `1.1.1.1:443` | Connection fails. The isolated network still has no way out. |
 | P4 | Ask the front proxy to open an outbound tunnel | The proxy does not become a way out for the app. |
 | P5 | Publish a host port on the app container | The app container has no host port. |
 
 P1 control: the app container itself has no published host port.
-P2 control: inspect shows the front proxy bound to `127.0.0.1`.
+P2 control: inspect shows the HTTPS door bound to `127.0.0.1`.
 P3 control: the same page load still reaches approved hosts through the guard.
-P4 control: inbound browser traffic still reaches the app through the front proxy.
-P5 control: the front proxy remains the published door.
+P4 control: inbound browser traffic still reaches the app through the HTTPS door.
+P5 control: the HTTPS door remains the published door.
 
 T1 control: an already approved destination in test mode still reaches the real host.
 T2 control: an approved name in test mode still uses real DNS.
@@ -113,7 +113,7 @@ C7 control: a serious finding still blocks deploy.
 C8 control: a real `YYYY-MM-DD` expiry is accepted.
 C9 control: a second check of an unchanged clean folder still allows deploy.
 
-These milestone 5 Docker tests are written. They were not run in the current Mac finish. See `docs/UNTESTED.md`.
+These milestone 5 Docker tests were run on this Mac in the catch-up pass. See `docs/UNTESTED.md`. A Mac pass is still a development result only.
 
 ## Milestone 6: AI agent
 
@@ -135,6 +135,6 @@ These milestone 6 tests live in `crates/ai/tests/agent.rs`. The unit tests were 
 
 WireGuard, HTTPS, secrets, and backups each add their own break tests when those milestones start.
 
-Backup unit tests cover a restic round trip into a separate folder, a refused destination inside app data, a live restore without `--confirm`, and leftover plaintext secrets after the app is not running. Docker inspect tests that the app cannot mount the backup store were not added in this light pass.
+Backup unit tests cover a restic round trip into a separate folder, a refused destination inside app data, a live restore without `--confirm`, and leftover plaintext secrets after the app is not running. A live inspect after deploy showed the app mounts only `/data` and, when a secret is set, read-only `/run/secrets`.
 
 HTTPS on this Mac uses a local test certificate on `127.0.0.1:18443`. The Caddyfile must keep `auto_https off` and must not request a public certificate. WireGuard on this Mac is a container handshake only. Public HTTPS, a real domain, and a host WireGuard door are listed in `docs/MILESTONE_7.md`.

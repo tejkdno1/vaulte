@@ -138,4 +138,4 @@ A live deploy with a fake `DEMO_SECRET` showed the sample app could read it. The
 
 A local restic backup and restore of the sample to-do data was run on this Mac.
 
-A live deploy served the sample to-do page on `https://127.0.0.1:18443` with the local test certificate. A WireGuard handshake succeeded between two containers without changing this Mac's network. See `docs/UNTESTED.md` for what was not run.
+A live deploy served the sample to-do page on `https://127.0.0.1:18443` with the local test certificate. After that deploy, the app still could not reach `1.1.1.1:443`, and Caddy did not open an outbound CONNECT tunnel. A WireGuard handshake succeeded between two containers without changing this Mac's network. Admin functions are still reachable on this Mac itself. See `docs/UNTESTED.md` for what was not run.

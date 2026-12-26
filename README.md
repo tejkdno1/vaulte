@@ -72,7 +72,7 @@ Windows comes later.
 
 ## Run the tests
 
-On this small Mac, the current finish used only:
+On this small Mac, run one group at a time:
 
 ```
 cargo check --workspace
@@ -80,13 +80,17 @@ cargo test -p vaulte-checks -- --test-threads=1
 cargo test -p vaulte-guard --bin vaulte-guard -- --test-threads=1
 cargo test -p vaulte-runner --lib -- --test-threads=1
 cargo test -p vaulte-ai -- --test-threads=1
+cargo test -p vaulte-runner --test milestone1 -- --test-threads=1
+cargo test -p vaulte-runner --test milestone2 -- --test-threads=1
+cargo test -p vaulte-runner --test milestone3 -- --test-threads=1
+cargo test -p vaulte-runner --test milestone4 -- --test-threads=1
+cargo test -p vaulte-runner --test milestone5 -- --test-threads=1
 ```
 
-Docker break tests and full Trivy or Semgrep scans were not run. The unrun list is in `docs/UNTESTED.md`. The full suite still needs Docker and the scanner images:
+The unrun list is in `docs/UNTESTED.md`. The full suite still needs Docker and the scanner images:
 
 ```
 scripts/install-scanners.sh
-cargo test --workspace -- --test-threads=1 --nocapture
 ```
 
 ## Try the sample to-do app

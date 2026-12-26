@@ -523,9 +523,25 @@ fn https_ready(ca: &Path, port: u16) -> bool {
 }
 
 pub async fn rollback(engine: &Engine, state_dir: &Path) -> Result<Running, EngineError> {
+    let current = load_approved(state_dir).ok();
     let previous: Approved = read_json(&state_dir.join("previous-approved.json"))?;
+    // Keep the current approval until the previous image is present and the gate allows it.
+    if engine.image_id(&previous.digest).await.is_err() {
+        return Err(EngineError::Message(
+            "approved image digest is missing; the running version stays as it is".into(),
+        ));
+    }
+    crate::gate::require_gate(state_dir, &previous.digest)?;
     write_json(&state_dir.join("approved.json"), &previous)?;
-    deploy_approved_inner(engine, state_dir, &previous, true).await
+    match deploy_approved_inner(engine, state_dir, &previous, false).await {
+        Ok(running) => Ok(running),
+        Err(err) => {
+            if let Some(current) = current {
+                let _ = write_json(&state_dir.join("approved.json"), &current);
+            }
+            Err(err)
+        }
+    }
 }
 
 pub fn load_test(state_dir: &Path) -> Result<TestRecord, EngineError> {

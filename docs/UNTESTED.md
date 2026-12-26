@@ -2,67 +2,51 @@
 
 Linux is untested. Nothing is approved for production.
 
-This file lists tests and live checks that were written or already existed, but were not run after the milestone 6 finish and the milestone 7 secrets start on this Mac. An unrun test is not a pass. A feature named here is not verified.
+This file lists tests and live checks that were written or already existed, but were not run on this Mac catch-up. An unrun test is not a pass. A feature named here is not verified.
 
-This pass ran `cargo check`, unit tests, localhost HTTPS with a local test certificate, and a WireGuard handshake between containers. Docker break tests and a live cloud model call were not run.
+This pass ran the Mac suite one group at a time: `cargo check`, unit tests, milestone 1 to 5 Docker break tests, and the live CLI checks that can run here. A live cloud model call was not run.
 
 ## Ran on this Mac in this pass
 
-- Live gate: `fixtures/check-vuln` blocked because of Django critical vulnerabilities with a fix, including CVE-2021-35042. Scanners ran. This was not a missing-scanner or memory failure.
-- Live gate: `fixtures/check-vuln-fixed` allowed. Warnings did not block.
-- Fake `vaulte ask` preview and `--confirm-send` for `examples/todo/versions/v0`. The preview had no passwords, keys, or data files.
-- Live todo test, check, confirm, and deploy with a fake `DEMO_SECRET`. The app reported `secret=present` without printing the value. The value was absent from the image, logs, `docker inspect`, ordinary state files, and a later test run.
-- Live replace and delete of that fake secret, then redeploy.
 - `cargo check --workspace`
-- Unit tests: `vaulte-checks`, `vaulte-runner --lib`, `vaulte-ai`
-- Local restic backup of stopped sample to-do data, restore into `/tmp/vaulte-restore-todo`, SQLite dump match, live data left untouched
+- Unit tests: `vaulte-checks` 17, `vaulte-guard` 2, `vaulte-runner --lib` 13, `vaulte-ai` 10
+- Milestone 1 Docker break tests: 26 passed
+- Milestone 2 Docker break tests: 20 passed
+- Milestone 3 Docker break tests: 18 passed, including rollback after a later code fix
+- Milestone 4 Docker break tests: 9 passed, against the HTTPS door on `127.0.0.1:18443`
+- Milestone 5 Docker break tests: 19 passed
+- Live sample to-do `test`, `check`, `review`, `status`, `override` refusals, `deploy` before approval refused, `confirm`, HTTPS page load, `rollback`, and `stop`
+- Live `approve --keep-rules` of the tested digest
+- Fake `vaulte ask`, `explain`, and `accept` against a copy of the sample to-do app. The original sample folder stayed unchanged.
+- Live fake `DEMO_SECRET` deploy. The app reported `secret=present`. The value was absent from the image, logs, `docker inspect`, and encrypted secret files. The decrypted copy existed only in `run-secrets` while the app was running, and `stop` removed it.
+- Live inspect after HTTPS deploy: the app had no host port, Caddy was published on `127.0.0.1` only, the LAN address could not open 18443, the app could not reach `1.1.1.1:443`, Caddy did not open a CONNECT tunnel, approved `example.com` still worked through the guard, and unapproved `example.org` was blocked. App mounts were `/data` and, when a secret was set, read-only `/run/secrets`. Backup paths and the age identity were not mounted.
+- Live restic backup of stopped sample to-do data, restore into `/tmp/vaulte-restore-todo`, SQLite dump match, restore without the age identity, restic password, or decrypted secrets
 - `restore-live` without `--confirm` refused
+- `restore-live --confirm` while stopped replaced live data; the SQLite dump still matched
+- Backup and `restore-live --confirm` refused while the app was running
 - Backup destination inside app data refused
-- Leftover decrypted `run-secrets` removed on the next CLI start while the app was not running
-- Live check and confirm of the sample to-do app, then deploy behind Caddy on `https://127.0.0.1:18443` with a local test certificate. The todo page loaded with `--cacert`. The app container had no host port. Caddy was published on localhost only.
-- WireGuard keys prepared, then a handshake and ping between two containers. This Mac's default route and firewall were left unchanged. No host UDP 51820 listener.
+- `scripts/linux-tests.sh` refused to run on this Mac
+- WireGuard handshake between two containers. This Mac's default route was left unchanged. No host UDP 51820 listener.
+- A Trivy database download was attempted. The database was already current until 2026-12-27, so the stamp did not change.
 
-## Docker break tests, not run
+## Failed, then fixed, then re-run
 
-Milestone 1, `crates/runner/tests/milestone1.rs`:
+- Milestone 3 rollback failed because a previous digest's check cache was not reused. After the gate used that digest's own cache, milestone 3 passed.
+- Milestone 4 still expected HTTP on port 18080 after deploy moved to HTTPS on 18443. The tests were updated to HTTPS without dropping the original assertions. Milestone 4 then passed.
+- Milestone 5 first run: 12 passed, 7 failed. A failed check could be replaced by an older successful cache for the same digest, so C4 allowed a deploy that should have been blocked. Later failures followed from leftover port 18443. After a failed check stayed failed, C4 passed and the full milestone 5 suite passed.
+- Live `rollback` to a missing previous image refused, but it had already rewritten `approved.json`. After the fix, a missing previous image left the current approval and running digest unchanged. A later live rollback from v1 back to v0 succeeded.
 
-- `app_still_works_normally`
-- B1 to B12 and each control
-- `inspect_hardened_settings`
+## Docker break tests
 
-Milestone 2, `crates/runner/tests/milestone2.rs`:
-
-- G1 to G7 and each control
-- T1, T2, and the record-mode tests
-- `guarded_app_still_works_normally`
-
-Milestone 3, `crates/runner/tests/milestone3.rs`:
-
-- A1 to A9 and each control
-- Review, approve, confirm, deploy, and rollback tests
-
-Milestone 4, `crates/runner/tests/milestone4.rs`:
-
-- P1 to P4 and the P1 control
-- Sample to-do folder, data survival, confirm, and keep-rules tests
-- Documented P5 has no separate test function; it is only described in `docs/BREAK_TESTS.md`
-
-Milestone 5, `crates/runner/tests/milestone5.rs`:
-
-- C1 to C7 and each control
-- C8 invalid expiry and its control
-- C9 secret added after a clean check and its control
-- `confirm_refuses_a_blocked_gate_and_keeps_the_old_version`
+Milestone 1 to 5 Docker break tests were run on this Mac in this pass. A Mac pass is still a development result only.
 
 ## Full scans and live CLI, not run in this pass
 
-- A live check after the 24-hour cache expiry
-- A live check after a Trivy database update
-- `vaulte review`, `override`, `approve`, `confirm`, `deploy`, `status`, `rollback`, `stop` against the sample to-do app
-- Override reminders from a live `status` or `review`
-- `vaulte ask` or `vaulte explain` with `--confirm-send` against a real cloud model
-- `vaulte accept` against the sample to-do app
-- Docker break tests for secret injection
+- A live check after the 24-hour cache expiry. The latest checks in this pass are still inside that window.
+- A live check after a real Trivy database update. The download left the current database stamp unchanged.
+- Override reminders from a live `status` or `review` of the sample to-do app. That app had no serious finding, so a live override could not be recorded. Override allow, refuse, and reminder text were covered by the milestone 5 Docker tests and the unit tests.
+- `vaulte ask` or `vaulte explain` with `--confirm-send` against a real cloud model. This Mac used `VAULTE_AI_PROVIDER=fake` and had no API key.
+- Separate Docker break-test functions for secret injection. The live fake-secret deploy above was run instead.
 - A Linux deploy that mounts decrypted secrets
 
 ## Other hosts and later work, not run
@@ -74,7 +58,5 @@ Milestone 5, `crates/runner/tests/milestone5.rs`:
 - Host WireGuard on Linux, admin bound only to the WireGuard address, and a client on another machine
 - An off-machine restic destination
 - Append-only backup storage
-- `restore-live --confirm` against live app data
-- A real reboot or crash recovery, beyond the leftover-file cleanup on CLI start
-- Docker inspect proving the app cannot mount the backup store
+- A real reboot or crash recovery, beyond leftover `run-secrets` cleanup on stop and CLI start
 - Milestone 8

@@ -2,7 +2,7 @@
 
 Linux is untested. Nothing is approved for production.
 
-This Mac ran the live gate samples and the fake `ask` preview. Live cloud calls and Docker break tests were not run. See `docs/UNTESTED.md`.
+This Mac ran the fake `ask` preview, fake `accept`, and the milestone 1 to 5 Docker break tests. Live cloud calls were not run. See `docs/UNTESTED.md`.
 
 ## What the agent does
 
