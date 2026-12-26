@@ -145,7 +145,7 @@ Each app gets only its own secrets, encrypted with age. Runtime injection happen
 
 ### Backups
 
-restic to separate append-only storage. Restore tests run automatically. The recovery key stays off the machine. The app has no backup credentials and no delete right on the backup store.
+restic snapshots of stopped app data. Restore tests write into a separate folder. The recovery key stays off the machine. The app has no backup credentials and no delete right on the backup store. A local folder on this Mac is for testing only. It is not append-only storage. Production backups need a destination off the machine.
 
 ### Records
 

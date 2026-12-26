@@ -27,7 +27,7 @@ Say these openly, every time:
 
 ## Status
 
-Milestone 7: secrets finished on this Mac for a development deploy. WireGuard, HTTPS, and backups are not started.
+Milestone 7: secrets and restic backups started on this Mac for development with fake data. WireGuard and HTTPS are not started.
 
 Linux is untested. Nothing is approved for production.
 
@@ -55,7 +55,7 @@ Read next:
 - `docs/MILESTONE_4.md` — sample app updates
 - `docs/MILESTONE_5.md` — checks and gate
 - `docs/MILESTONE_6.md` — AI agent
-- `docs/MILESTONE_7.md` — secrets
+- `docs/MILESTONE_7.md` — secrets and backups
 - `docs/LINUX_TESTS.md` — what must be tested on Linux
 - `docs/UNTESTED.md` — tests and live checks that have not been run
 - `examples/todo/` — the milestone 4 sample to-do app

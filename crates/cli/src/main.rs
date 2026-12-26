@@ -8,10 +8,12 @@ use vaulte_ai::{
     run_agent, show_proposal, work_dir, AgentMode, AgentRequest,
 };
 use vaulte_runner::{
-    add_override, approve_keep_rules, approve_learned, check_summary, confirm, default_state_dir,
-    deploy, gate_allows, load_approved, load_running, load_test, review_text, rollback, run_check_for_test,
-    run_test, run_test_app, state_dir_for_app, stop_running, Engine, FRONT_HOST_PORT, delete_secret,
-    export_identity, identity_path, list_secrets, set_secret, wipe_runtime_secrets,
+    add_override, approve_keep_rules, approve_learned, backup_app, backup_dest, backup_key_path,
+    check_summary, cleanup_all_stale_runtime_secrets, confirm, default_state_dir, deploy,
+    gate_allows, load_approved, load_running, load_test, review_text, rollback, run_check_for_test,
+    run_test, run_test_app, snapshot_matches_live, state_dir_for_app, stop_running, Engine,
+    FRONT_HOST_PORT, delete_secret, export_identity, identity_path, list_secrets, restore_app,
+    restore_live, set_secret, wipe_runtime_secrets,
 };
 
 #[derive(Parser)]
@@ -129,6 +131,40 @@ enum Commands {
         #[arg(long)]
         app: PathBuf,
     },
+    /// Snapshot stopped app data into a restic repository.
+    Backup {
+        #[arg(long)]
+        app: PathBuf,
+        /// Restic repository path or URL. Defaults to a local test folder.
+        #[arg(long)]
+        dest: Option<PathBuf>,
+    },
+    /// Restore the latest snapshot into a separate folder and verify it.
+    Restore {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long)]
+        dest: Option<PathBuf>,
+        /// Empty folder that will receive the restored files. Live data is left untouched.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Overwrite live app data from the latest snapshot. Needs --confirm.
+    RestoreLive {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long)]
+        dest: Option<PathBuf>,
+        #[arg(long, default_value_t = false)]
+        confirm: bool,
+    },
+    /// Show the backup destination and restic password path. The password is not printed.
+    BackupPaths {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long)]
+        dest: Option<PathBuf>,
+    },
 }
 
 #[tokio::main]
@@ -151,7 +187,11 @@ fn resolve_state_dir(cli: &Cli) -> Result<PathBuf, Box<dyn std::error::Error>> {
         | Commands::SecretList { app }
         | Commands::SecretDelete { app, .. }
         | Commands::SecretExportIdentity { app, .. }
-        | Commands::SecretIdentityPath { app } => Some(app),
+        | Commands::SecretIdentityPath { app }
+        | Commands::Backup { app, .. }
+        | Commands::Restore { app, .. }
+        | Commands::RestoreLive { app, .. }
+        | Commands::BackupPaths { app, .. } => Some(app),
         _ => None,
     };
     if let Some(app) = app_for_state {
@@ -179,7 +219,9 @@ fn resolve_state_dir(cli: &Cli) -> Result<PathBuf, Box<dyn std::error::Error>> {
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
+    cleanup_all_stale_runtime_secrets(&Engine::workspace_root());
     let state_dir = resolve_state_dir(&cli)?;
+    vaulte_runner::cleanup_stale_runtime_secrets(&state_dir);
     match cli.command {
         Commands::Check => {
             let test = load_test(&state_dir)?;
@@ -346,6 +388,40 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Commands::SecretIdentityPath { .. } => {
             println!("Age identity: {}", identity_path(&state_dir).display());
             println!("The key is not printed.");
+        }
+        Commands::Backup { dest, .. } => {
+            let snapshot = backup_app(&state_dir, dest.as_deref())?;
+            println!("Backup finished.");
+            println!("Snapshot: {snapshot}");
+            println!("Destination: {}", backup_dest(&state_dir, dest.as_deref()).display());
+            println!("A local folder on this Mac is for testing only.");
+            println!("This local folder is not append-only storage.");
+            println!("Keep the restic password and the age identity off this Mac.");
+        }
+        Commands::Restore { dest, out, .. } => {
+            restore_app(&state_dir, dest.as_deref(), &out)?;
+            let matches = snapshot_matches_live(&state_dir, &out)?;
+            println!("Restored into {}", out.display());
+            println!("Live data was left untouched.");
+            if matches {
+                println!("Restored files match a fresh consistent copy of the current app data and encrypted secrets.");
+            } else {
+                println!("Restored files were verified, and they differ from the current live copy.");
+            }
+        }
+        Commands::RestoreLive { dest, confirm, .. } => {
+            restore_live(&state_dir, dest.as_deref(), confirm)?;
+            println!("Live app data was replaced from the latest backup.");
+        }
+        Commands::BackupPaths { dest, .. } => {
+            println!(
+                "Backup destination: {}",
+                backup_dest(&state_dir, dest.as_deref()).display()
+            );
+            println!("Restic password file: {}", backup_key_path(&state_dir).display());
+            println!("Age identity: {}", identity_path(&state_dir).display());
+            println!("Passwords and keys are not printed.");
+            println!("A local folder on this Mac is for testing only.");
         }
         Commands::Ask {
             app,

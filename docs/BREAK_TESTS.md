@@ -134,3 +134,5 @@ These milestone 6 tests live in `crates/ai/tests/agent.rs`. The unit tests were 
 ## Later milestones
 
 WireGuard, HTTPS, secrets, and backups each add their own break tests when those milestones start.
+
+Backup unit tests cover a restic round trip into a separate folder, a refused destination inside app data, a live restore without `--confirm`, and leftover plaintext secrets after the app is not running. Docker inspect tests that the app cannot mount the backup store were not added in this light pass.

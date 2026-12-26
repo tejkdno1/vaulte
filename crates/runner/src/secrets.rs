@@ -146,6 +146,49 @@ pub fn wipe_runtime_secrets(state_dir: &Path) {
     let _ = fs::remove_dir_all(runtime);
 }
 
+/// After a crash or reboot the app container is gone, but decrypted files may remain.
+pub fn cleanup_stale_runtime_secrets(state_dir: &Path) {
+    if !runtime_secrets_dir(state_dir).exists() {
+        return;
+    }
+    if app_container_running(state_dir) {
+        return;
+    }
+    wipe_runtime_secrets(state_dir);
+}
+
+pub fn cleanup_all_stale_runtime_secrets(workspace: &Path) {
+    let root = workspace.join(".vaulte");
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            cleanup_stale_runtime_secrets(&path);
+        }
+    }
+}
+
+fn app_container_running(state_dir: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(state_dir.join("running.json")) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    let Some(name) = value.get("app").and_then(|item| item.as_str()) else {
+        return false;
+    };
+    if name.is_empty() {
+        return false;
+    }
+    let output = Command::new("docker")
+        .args(["inspect", "-f", "{{.State.Running}}", name])
+        .output();
+    matches!(output, Ok(out) if String::from_utf8_lossy(&out.stdout).trim() == "true")
+}
+
 fn ensure_identity(state_dir: &Path) -> Result<(), EngineError> {
     let path = identity_path(state_dir);
     if path.is_file() {
@@ -194,7 +237,7 @@ fn migrate_legacy_identity(state_dir: &Path) -> Result<(), EngineError> {
     Ok(())
 }
 
-fn state_key(state_dir: &Path) -> String {
+pub(crate) fn state_key(state_dir: &Path) -> String {
     let canon = state_dir
         .canonicalize()
         .unwrap_or_else(|_| state_dir.to_path_buf());

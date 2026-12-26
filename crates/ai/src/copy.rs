@@ -139,6 +139,7 @@ pub(crate) fn excluded_name(name: &str) -> bool {
         || lower == "secrets"
         || lower == "age-identity"
         || lower == "run-secrets"
+        || lower == "restic-password"
 }
 
 fn excluded_path(rel: &str) -> bool {

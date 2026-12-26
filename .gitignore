@@ -1,6 +1,15 @@
 /target
 /.vaulte
+**/.vaulte/
 **/*.rs.bk
 .DS_Store
 **/__pycache__/
 *.pyc
+**/age-identity
+**/*.age
+**/run-secrets/
+**/restic-password
+**/*age-identity*
+**/backup-test/
+**/restic-cache/
+**/backup-staging/

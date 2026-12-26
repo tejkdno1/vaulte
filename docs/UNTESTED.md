@@ -4,7 +4,7 @@ Linux is untested. Nothing is approved for production.
 
 This file lists tests and live checks that were written or already existed, but were not run after the milestone 6 finish and the milestone 7 secrets start on this Mac. An unrun test is not a pass. A feature named here is not verified.
 
-Current Mac constraint after the gate samples: milestone 7 used `cargo check` and unit tests. No Docker break tests. No live cloud model call. No live deploy of injected secrets.
+This pass ran `cargo check`, unit tests, and a local restic backup and restore of the sample to-do data. Docker break tests and a live cloud model call were not run.
 
 ## Ran on this Mac in this pass
 
@@ -15,6 +15,10 @@ Current Mac constraint after the gate samples: milestone 7 used `cargo check` an
 - Live replace and delete of that fake secret, then redeploy.
 - `cargo check --workspace`
 - Unit tests: `vaulte-checks`, `vaulte-runner --lib`, `vaulte-ai`
+- Local restic backup of stopped sample to-do data, restore into `/tmp/vaulte-restore-todo`, SQLite dump match, live data left untouched
+- `restore-live` without `--confirm` refused
+- Backup destination inside app data refused
+- Leftover decrypted `run-secrets` removed on the next CLI start while the app was not running
 
 ## Docker break tests, not run
 
@@ -64,5 +68,10 @@ Milestone 5, `crates/runner/tests/milestone5.rs`:
 - `scripts/linux-tests.sh` on Linux
 - AppArmor and host firewall checks listed in `docs/LINUX_TESTS.md`
 - CI workflow
-- Milestone 7 WireGuard, HTTPS, and backups
+- Milestone 7 WireGuard and HTTPS
+- An off-machine restic destination
+- Append-only backup storage
+- `restore-live --confirm` against live app data
+- A real reboot or crash recovery, beyond the leftover-file cleanup on CLI start
+- Docker inspect proving the app cannot mount the backup store
 - Milestone 8

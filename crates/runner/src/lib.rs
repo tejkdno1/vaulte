@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod approve;
+mod backup;
 mod engine;
 mod gate;
 mod guarded;
@@ -25,7 +26,10 @@ pub use vaulte_checks::{CheckReport, Finding, GateDecision, OverrideRecord, Seve
 pub use profile::{
     BoxProfile, NetworkKind, HARDENED_CPU_NANOS, HARDENED_MEMORY_BYTES, HARDENED_PIDS, RUNTIME_UID,
 };
+pub use backup::{
+    backup_app, backup_dest, backup_key_path, restore_app, restore_live, snapshot_matches_live,
+};
 pub use secrets::{
-    delete_secret, export_identity, identity_path, inject_runtime_secrets, list_secrets, set_secret,
-    wipe_runtime_secrets,
+    cleanup_all_stale_runtime_secrets, cleanup_stale_runtime_secrets, delete_secret, export_identity,
+    identity_path, inject_runtime_secrets, list_secrets, set_secret, wipe_runtime_secrets,
 };
