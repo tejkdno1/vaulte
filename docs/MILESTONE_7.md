@@ -1,8 +1,8 @@
-# Milestone 7: secrets and backups
+# Milestone 7: secrets, backups, HTTPS, and WireGuard
 
 Linux is untested. Nothing is approved for production.
 
-This start covers secrets and restic backups. WireGuard and HTTPS are not started.
+This Mac start covers secrets, restic backups, localhost HTTPS with a local test certificate, and a WireGuard handshake between containers. A real domain, public certificates, and a host WireGuard door still need Linux.
 
 ## What secrets do
 
@@ -34,6 +34,26 @@ A local folder on this Mac is for testing only. It is ordinary storage. It is no
 
 Restore writes into a separate folder and verifies the files. Live data is left untouched. Overwriting live data needs `restore-live --confirm`, and the app must be stopped.
 
+## What HTTPS does on this Mac
+
+Deploy now puts Caddy 2.11.9 in front of the app. Caddy terminates TLS with a local test certificate and proxies to the app on the isolated network. The published address is `127.0.0.1:18443` only.
+
+The certificate is made with `openssl` for `localhost` and `127.0.0.1`. It is not a public certificate. Caddy does not talk to Let's Encrypt on this Mac. The app container still has no host port.
+
+The local CA and key live outside the project:
+
+`~/Library/Application Support/Vaulte/tls-local/<app-key>/`
+
+Browsers will warn until you trust that local CA. This Mac's trust store was left unchanged.
+
+## What WireGuard does on this Mac
+
+WireGuard keys are generated with `wg`. Private keys stay in Application Support and are not printed.
+
+A live check starts two containers, completes a handshake, and pings the tunnel address. It does not start `wg-quick`, does not publish UDP on this Mac, and does not change this Mac's network or firewall.
+
+Admin commands still run on this Mac. Binding admin only to a WireGuard address is a Linux claim.
+
 ## Commands
 
 ```
@@ -63,6 +83,14 @@ Use a different `--dest` when the repository lives off this Mac:
 cargo run -p vaulte -- backup --app examples/todo/versions/v0 --dest /path/on/off-machine/storage/todo-restic
 ```
 
+```
+cargo run -p vaulte -- deploy
+cargo run -p vaulte -- https-ca-path --app examples/todo/versions/v0
+curl --cacert "$HOME/Library/Application Support/Vaulte/tls-local/<app-key>/ca.crt" https://127.0.0.1:18443/
+cargo run -p vaulte -- wg-prepare --app examples/todo/versions/v0
+cargo run -p vaulte -- wg-docker-check --app examples/todo/versions/v0
+```
+
 ## Recovery on a new machine
 
 1. Install Vaulte, Docker, `age` 1.4.0, and `restic` 0.20.0.
@@ -81,14 +109,33 @@ Keep these off this Mac, in two places if you can:
 
 If you lose the restic password, the backups cannot be opened. If you lose the age identity, encrypted secrets cannot be recovered even when the backup restores the ciphertext.
 
+## What only Linux and a real domain can verify
+
+- Public HTTPS on ports 80 and 443
+- A real certificate from a public CA, including renewal
+- DNS for a real domain pointing at the server
+- Caddy reaching the internet for ACME, while the app still cannot
+- Host firewall as a second fail-closed layer
+- Kernel WireGuard on the Linux host, or a dedicated WireGuard container on that host
+- Admin functions reachable only on the WireGuard address
+- A client on another machine joining that private door
+- UDP 51820 published on a server, with the matching firewall rule
+- AppArmor and the rest of `docs/LINUX_TESTS.md`
+
+A Mac pass of localhost HTTPS or a container handshake is a development result only.
+
 ## Disk and memory
 
 `age` 1.4.0 is a small Homebrew bottle: 20.6 MB installed. It needs almost no extra RAM.
 
 `restic` 0.20.0 is 37.9 MB installed. A local test snapshot of the sample to-do data is small. It needs little extra RAM.
 
+The Caddy 2.11.9 image is 23.5 MB. The linuxserver WireGuard image is 39.4 MB. `wireguard-tools` and `wireguard-go` together are about 3.3 MB, plus Homebrew dependencies already partly present. Each of those containers is capped at 128 MB.
+
 ## Tests
 
 A live deploy with a fake `DEMO_SECRET` showed the sample app could read it. The value did not appear in the image, container logs, `docker inspect`, ordinary state files, or a test run. Replace and delete were run live.
 
-A local restic backup and restore of the sample to-do data was run on this Mac. See `docs/UNTESTED.md` for what was not run.
+A local restic backup and restore of the sample to-do data was run on this Mac.
+
+A live deploy served the sample to-do page on `https://127.0.0.1:18443` with the local test certificate. A WireGuard handshake succeeded between two containers without changing this Mac's network. See `docs/UNTESTED.md` for what was not run.

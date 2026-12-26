@@ -707,6 +707,85 @@ impl Engine {
         Ok(name)
     }
 
+    pub async fn start_caddy(
+        &self,
+        door: &str,
+        internal: &str,
+        tls_dir: &std::path::Path,
+        host_port: u16,
+        listen_port: u16,
+    ) -> Result<String, EngineError> {
+        let name = unique_name("vaulte-caddy");
+        let tls = tls_dir
+            .canonicalize()
+            .unwrap_or_else(|_| tls_dir.to_path_buf());
+        let mut port_bindings = HashMap::new();
+        port_bindings.insert(
+            format!("{listen_port}/tcp"),
+            Some(vec![bollard::models::PortBinding {
+                host_ip: Some("127.0.0.1".into()),
+                host_port: Some(host_port.to_string()),
+            }]),
+        );
+        let host_config = HostConfig {
+            memory: Some(HARDENED_MEMORY_BYTES),
+            nano_cpus: Some(HARDENED_CPU_NANOS),
+            pids_limit: Some(HARDENED_PIDS),
+            readonly_rootfs: Some(true),
+            cap_drop: Some(vec!["ALL".into()]),
+            security_opt: Some(vec!["no-new-privileges:true".into()]),
+            privileged: Some(false),
+            network_mode: Some(door.to_string()),
+            port_bindings: Some(port_bindings),
+            publish_all_ports: Some(false),
+            binds: Some(vec![
+                format!("{}:/certs:ro", tls.display()),
+                format!("{}:/etc/caddy/Caddyfile:ro", tls.join("Caddyfile").display()),
+            ]),
+            tmpfs: Some(HashMap::from([
+                (
+                    "/tmp".into(),
+                    "rw,noexec,nosuid,nodev,size=16777216".into(),
+                ),
+                (
+                    "/config".into(),
+                    "rw,noexec,nosuid,nodev,size=16777216".into(),
+                ),
+                (
+                    "/data".into(),
+                    "rw,noexec,nosuid,nodev,size=16777216".into(),
+                ),
+            ])),
+            ..Default::default()
+        };
+        let body = ContainerCreateBody {
+            image: Some(crate::https::CADDY_IMAGE.to_string()),
+            cmd: Some(vec![
+                "caddy".into(),
+                "run".into(),
+                "--config".into(),
+                "/etc/caddy/Caddyfile".into(),
+                "--adapter".into(),
+                "caddyfile".into(),
+            ]),
+            exposed_ports: Some(vec![format!("{listen_port}/tcp")]),
+            host_config: Some(host_config),
+            networking_config: Some(NetworkingConfig {
+                endpoints_config: Some(HashMap::from([(
+                    door.to_string(),
+                    EndpointSettings::default(),
+                )])),
+            }),
+            ..Default::default()
+        };
+        let options = CreateContainerOptionsBuilder::default().name(&name).build();
+        self.docker.create_container(Some(options), body).await?;
+        self.docker.start_container(&name, None).await?;
+        self.wait_until_running(&name).await?;
+        self.connect_container_to_network(&name, internal).await?;
+        Ok(name)
+    }
+
     pub async fn published_host_ips(&self, name: &str) -> Result<Vec<String>, EngineError> {
         let inspect = self.inspect_container(name).await?;
         let mut ips = Vec::new();

@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::engine::{Engine, EngineError};
-use crate::guarded::{BoxStartOptions, GuardConfig, FRONT_HOST_PORT};
+use crate::guarded::{BoxStartOptions, GuardConfig};
+use crate::https::{
+    ca_cert_path, caddy_listen_port, ensure_local_cert, write_caddyfile, HTTPS_HOST_PORT,
+};
 
 pub const TEST_KEY: &str = "vaulte-test-key-not-for-production";
 
@@ -426,7 +429,7 @@ async fn deploy_approved_inner(
         write_json(&state_dir.join("previous-running.json"), old)?;
     }
 
-    if let Err(err) = attach_front(engine, &mut boxed, FRONT_HOST_PORT).await {
+    if let Err(err) = attach_https(engine, state_dir, &mut boxed).await {
         boxed.cleanup().await.ok();
         crate::secrets::wipe_runtime_secrets(state_dir);
         if recover {
@@ -442,7 +445,7 @@ async fn deploy_approved_inner(
             }
         }
         return Err(EngineError::Message(format!(
-            "the localhost front proxy failed; the previous version was restored if it existed: {err}"
+            "the localhost HTTPS door failed; the previous version was restored if it existed: {err}"
         )));
     }
 
@@ -463,71 +466,60 @@ async fn deploy_approved_inner(
     Ok(running)
 }
 
-async fn attach_front(
+async fn attach_https(
     engine: &Engine,
+    state_dir: &Path,
     boxed: &mut crate::guarded::GuardedBox,
-    front_port: u16,
 ) -> Result<(), EngineError> {
     let door = engine
         .create_network(crate::profile::NetworkKind::Bridge)
         .await?;
-    let image = engine.fixture_front_image().await?;
     let app_ip = engine
         .container_ip(boxed.app.name(), Some(&boxed.internal))
         .await?;
+    let tls_dir = ensure_local_cert(state_dir)?;
+    write_caddyfile(state_dir, &app_ip)?;
     let proxy = engine
-        .start_front_proxy(&image, &door, &boxed.internal, &app_ip, front_port)
+        .start_caddy(
+            &door,
+            &boxed.internal,
+            &tls_dir,
+            HTTPS_HOST_PORT,
+            caddy_listen_port(),
+        )
         .await?;
     boxed.front = Some(proxy);
     boxed.door = Some(door);
-    boxed.front_port = Some(front_port);
-    wait_front(front_port).await
+    boxed.front_port = Some(HTTPS_HOST_PORT);
+    wait_https(state_dir, HTTPS_HOST_PORT).await
 }
 
-async fn wait_front(front_port: u16) -> Result<(), EngineError> {
+async fn wait_https(state_dir: &Path, port: u16) -> Result<(), EngineError> {
+    let ca = ca_cert_path(state_dir);
     for _ in 0..50 {
-        if front_ready(front_port) {
+        if https_ready(&ca, port) {
             return Ok(());
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     Err(EngineError::Message(format!(
-        "front proxy did not serve the app on 127.0.0.1:{front_port}"
+        "Caddy did not serve the app on https://127.0.0.1:{port}"
     )))
 }
 
-fn front_ready(front_port: u16) -> bool {
-    use std::io::{Read, Write};
-    use std::net::{SocketAddr, TcpStream};
-    use std::time::Duration;
-
-    let addr = SocketAddr::from(([127, 0, 0, 1], front_port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-    for path in ["/health", "/"] {
-        let request =
-            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
-        if stream.write_all(request.as_bytes()).is_err() {
-            return false;
-        }
-        let mut buf = String::new();
-        if stream.read_to_string(&mut buf).is_err() {
-            return false;
-        }
-        if buf.contains("200") {
-            return true;
-        }
-        let Ok(next) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
-            return false;
-        };
-        stream = next;
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-    }
-    false
+fn https_ready(ca: &Path, port: u16) -> bool {
+    let url = format!("https://127.0.0.1:{port}/");
+    let output = std::process::Command::new("curl")
+        .args([
+            "-fsS",
+            "--max-time",
+            "3",
+            "--cacert",
+            ca.to_str().unwrap_or(""),
+            &url,
+        ])
+        .output();
+    matches!(output, Ok(out) if out.status.success())
 }
 
 pub async fn rollback(engine: &Engine, state_dir: &Path) -> Result<Running, EngineError> {

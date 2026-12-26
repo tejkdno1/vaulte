@@ -160,12 +160,12 @@ Upstream tools, not crates:
 
 | Tool | Current | License | Use |
 |---|---|---|---|
-| Caddy | 2.11.9 | Apache-2.0 | Public door |
+| Caddy | 2.11.9 `sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7` | Apache-2.0 | Public door |
 | restic | 0.20.0 | BSD-2-Clause | Backups |
 | age | 1.4.0 | BSD-3-Clause | Secrets. v1.4 defaults to post-quantum keys. |
 | Trivy | 0.77.0 | Apache-2.0 | Library and image scan |
 | Semgrep | 1.190.0 | LGPL-2.1-or-later | Code scan. Run as a separate binary. |
-| WireGuard | kernel / official apps | GPLv2 / various | Private door |
+| WireGuard | kernel / official apps; Mac check image `lscr.io/linuxserver/wireguard@sha256:86067540fddbd991baa16ddb21ece0f51af2fad829ab2221c443d3e6b243bff3` | GPLv2 / various | Private door |
 | Docker Engine | host install | Apache-2.0 | Runner |
 
 bollard 0.22 is maintained and widely used. It also speaks Podman. The master prompt says Docker, so milestone 1 targets Docker only. Podman can be revisited later.

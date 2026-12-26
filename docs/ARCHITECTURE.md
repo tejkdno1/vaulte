@@ -90,14 +90,14 @@ Caddy terminates HTTPS, applies request size limits, rate limits, and a small se
 
 Caddy needs a path to the internet for certificates. The app does not share that path.
 
-Until milestone 7, a deploy may publish a localhost front proxy on `127.0.0.1` only. The app container itself stays unpublished on the isolated network. The front proxy copies inbound browser traffic to the app. It does not give the app a new way out. Production traffic still goes through Caddy once that milestone lands.
+On this Mac, a deploy publishes Caddy on `127.0.0.1:18443` with a local test certificate. The app container itself stays unpublished on the isolated network. Caddy proxies inbound browser traffic to the app. It does not give the app a new way out. Public certificates and ports 80 and 443 wait for a real domain on Linux.
 
 ### Private door
 
 Plain WireGuard. We do not write a VPN.
 
 - Linux production: kernel WireGuard on the host, or a dedicated WireGuard container that is part of the control plane. That container may hold `NET_ADMIN`. The app container never does.
-- macOS development: the official WireGuard app, when that milestone is exercised on a Mac.
+- macOS development: keys and a container handshake only. This Mac's network and firewall stay unchanged unless the owner asks.
 - Windows: later.
 - Add device shows a QR code. Remove device revokes that peer.
 - Admin functions bind only to the WireGuard address.

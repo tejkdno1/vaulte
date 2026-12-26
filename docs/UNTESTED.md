@@ -4,7 +4,7 @@ Linux is untested. Nothing is approved for production.
 
 This file lists tests and live checks that were written or already existed, but were not run after the milestone 6 finish and the milestone 7 secrets start on this Mac. An unrun test is not a pass. A feature named here is not verified.
 
-This pass ran `cargo check`, unit tests, and a local restic backup and restore of the sample to-do data. Docker break tests and a live cloud model call were not run.
+This pass ran `cargo check`, unit tests, localhost HTTPS with a local test certificate, and a WireGuard handshake between containers. Docker break tests and a live cloud model call were not run.
 
 ## Ran on this Mac in this pass
 
@@ -19,6 +19,8 @@ This pass ran `cargo check`, unit tests, and a local restic backup and restore o
 - `restore-live` without `--confirm` refused
 - Backup destination inside app data refused
 - Leftover decrypted `run-secrets` removed on the next CLI start while the app was not running
+- Live check and confirm of the sample to-do app, then deploy behind Caddy on `https://127.0.0.1:18443` with a local test certificate. The todo page loaded with `--cacert`. The app container had no host port. Caddy was published on localhost only.
+- WireGuard keys prepared, then a handshake and ping between two containers. This Mac's default route and firewall were left unchanged. No host UDP 51820 listener.
 
 ## Docker break tests, not run
 
@@ -68,7 +70,8 @@ Milestone 5, `crates/runner/tests/milestone5.rs`:
 - `scripts/linux-tests.sh` on Linux
 - AppArmor and host firewall checks listed in `docs/LINUX_TESTS.md`
 - CI workflow
-- Milestone 7 WireGuard and HTTPS
+- Public HTTPS on ports 80 and 443, a real domain, and a public CA certificate
+- Host WireGuard on Linux, admin bound only to the WireGuard address, and a client on another machine
 - An off-machine restic destination
 - Append-only backup storage
 - `restore-live --confirm` against live app data

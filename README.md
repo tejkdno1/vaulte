@@ -27,7 +27,7 @@ Say these openly, every time:
 
 ## Status
 
-Milestone 7: secrets and restic backups started on this Mac for development with fake data. WireGuard and HTTPS are not started.
+Milestone 7: secrets, backups, localhost HTTPS, and a container WireGuard check started on this Mac with fake data. A real domain and a Linux WireGuard door are not proven.
 
 Linux is untested. Nothing is approved for production.
 
@@ -55,7 +55,7 @@ Read next:
 - `docs/MILESTONE_4.md` — sample app updates
 - `docs/MILESTONE_5.md` — checks and gate
 - `docs/MILESTONE_6.md` — AI agent
-- `docs/MILESTONE_7.md` — secrets and backups
+- `docs/MILESTONE_7.md` — secrets, backups, HTTPS, and WireGuard
 - `docs/LINUX_TESTS.md` — what must be tested on Linux
 - `docs/UNTESTED.md` — tests and live checks that have not been run
 - `examples/todo/` — the milestone 4 sample to-do app
@@ -106,6 +106,6 @@ cargo run -p vaulte -- approve --digest sha256:PASTE_DIGEST_HERE --accept-learne
 cargo run -p vaulte -- deploy
 ```
 
-Open http://127.0.0.1:18080
+Open https://127.0.0.1:18443 with the local test certificate.
 
 Updates with no new destinations use `cargo run -p vaulte -- confirm` after the test. The exact commands for the five updates are in `examples/todo/README.md`.

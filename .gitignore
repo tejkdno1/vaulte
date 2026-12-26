@@ -13,3 +13,6 @@
 **/backup-test/
 **/restic-cache/
 **/backup-staging/
+**/*.key
+**/tls-local/
+**/wireguard/

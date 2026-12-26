@@ -9,10 +9,11 @@ use vaulte_ai::{
 };
 use vaulte_runner::{
     add_override, approve_keep_rules, approve_learned, backup_app, backup_dest, backup_key_path,
-    check_summary, cleanup_all_stale_runtime_secrets, confirm, default_state_dir, deploy,
-    gate_allows, load_approved, load_running, load_test, review_text, rollback, run_check_for_test,
-    run_test, run_test_app, snapshot_matches_live, state_dir_for_app, stop_running, Engine,
-    FRONT_HOST_PORT, delete_secret, export_identity, identity_path, list_secrets, restore_app,
+    ca_cert_path, check_summary, cleanup_all_stale_runtime_secrets, confirm, default_state_dir,
+    deploy, docker_handshake_check, gate_allows, load_approved, load_running, load_test,
+    prepare_wireguard, review_text, rollback, run_check_for_test, run_test, run_test_app,
+    snapshot_matches_live, state_dir_for_app, stop_running, Engine, HTTPS_HOST_PORT,
+    delete_secret, export_identity, identity_path, list_secrets, restore_app,
     restore_live, set_secret, wipe_runtime_secrets,
 };
 
@@ -165,6 +166,21 @@ enum Commands {
         #[arg(long)]
         dest: Option<PathBuf>,
     },
+    /// Show the local HTTPS test certificate path. The private key is not printed.
+    HttpsCaPath {
+        #[arg(long)]
+        app: PathBuf,
+    },
+    /// Create WireGuard keys and configs. Does not start a tunnel on this Mac.
+    WgPrepare {
+        #[arg(long)]
+        app: PathBuf,
+    },
+    /// Handshake WireGuard between two containers. Does not change this Mac's network.
+    WgDockerCheck {
+        #[arg(long)]
+        app: PathBuf,
+    },
 }
 
 #[tokio::main]
@@ -191,7 +207,10 @@ fn resolve_state_dir(cli: &Cli) -> Result<PathBuf, Box<dyn std::error::Error>> {
         | Commands::Backup { app, .. }
         | Commands::Restore { app, .. }
         | Commands::RestoreLive { app, .. }
-        | Commands::BackupPaths { app, .. } => Some(app),
+        | Commands::BackupPaths { app, .. }
+        | Commands::HttpsCaPath { app }
+        | Commands::WgPrepare { app }
+        | Commands::WgDockerCheck { app } => Some(app),
         _ => None,
     };
     if let Some(app) = app_for_state {
@@ -271,9 +290,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             match confirm(&engine, &state_dir).await {
                 Ok(running) => {
                     println!("Confirmed and deployed {}", running.digest);
-                    if running.front_port != 0 {
-                        println!("Open http://127.0.0.1:{}", running.front_port);
-                    }
+                    print_https_url(&state_dir, running.front_port);
                 }
                 Err(err) => {
                     eprintln!("{err}");
@@ -306,11 +323,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(running) => {
                     println!("Deployed {}", running.digest);
                     println!("App container: {}", running.app);
-                    if running.front_port != 0 {
-                        println!("Open http://127.0.0.1:{}", running.front_port);
-                    } else {
-                        println!("Open http://127.0.0.1:{FRONT_HOST_PORT}");
-                    }
+                    print_https_url(&state_dir, running.front_port);
                 }
                 Err(err) => {
                     eprintln!("{err}");
@@ -322,9 +335,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let engine = Engine::connect()?;
             let running = rollback(&engine, &state_dir).await?;
             println!("Rolled back to {}", running.digest);
-            if running.front_port != 0 {
-                println!("Open http://127.0.0.1:{}", running.front_port);
-            }
+            print_https_url(&state_dir, running.front_port);
         }
         Commands::Status => {
             if let Ok(approved) = load_approved(&state_dir) {
@@ -335,9 +346,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             if let Ok(running) = load_running(&state_dir) {
                 println!("Running: {}", running.digest);
-                if running.front_port != 0 {
-                    println!("Open http://127.0.0.1:{}", running.front_port);
-                }
+                print_https_url(&state_dir, running.front_port);
             } else {
                 println!("Running: none");
             }
@@ -423,6 +432,24 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("Passwords and keys are not printed.");
             println!("A local folder on this Mac is for testing only.");
         }
+        Commands::HttpsCaPath { .. } => {
+            println!("Local test CA: {}", ca_cert_path(&state_dir).display());
+            println!("The private key is not printed.");
+            println!("This certificate is for localhost testing only.");
+        }
+        Commands::WgPrepare { .. } => {
+            let public = prepare_wireguard(&state_dir)?;
+            println!("WireGuard files: {}", public.dir.display());
+            println!("Server public key: {}", public.server_public);
+            println!("Client public key: {}", public.client_public);
+            println!("Private keys are not printed.");
+            println!("No tunnel was started on this Mac.");
+        }
+        Commands::WgDockerCheck { .. } => {
+            let message = docker_handshake_check(&state_dir)?;
+            println!("{message}");
+            println!("Admin still stays on this Mac until a Linux WireGuard path is proven.");
+        }
         Commands::Ask {
             app,
             intent,
@@ -507,4 +534,15 @@ fn run_ai(
     }
     println!("The AI cannot approve, deploy, override, or change rules.");
     Ok(())
+}
+
+fn print_https_url(state_dir: &std::path::Path, port: u16) {
+    let port = if port == 0 { HTTPS_HOST_PORT } else { port };
+    println!("Open https://127.0.0.1:{port}");
+    println!(
+        "Local test certificate: {}",
+        ca_cert_path(state_dir).display()
+    );
+    println!("Browsers will warn until you trust that local CA. curl can use --cacert.");
+    println!("This is not a public certificate. A real domain is still needed for that.");
 }

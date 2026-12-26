@@ -17,5 +17,7 @@ Must pass on Linux:
 9. Milestone 6: the AI preview excludes secrets, a fake or cloud reply cannot approve or deploy, and prompt injection stays data.
 10. AppArmor `docker-default` if the host provides AppArmor. Record the result if it does not.
 11. Host firewall as a second fail-closed layer. This is a Linux claim only.
+12. Public HTTPS on 80/443 with a real domain and a public certificate.
+13. WireGuard private door on the Linux host, with admin bound only to that address.
 
 Do not treat a Docker Desktop pass as a Linux pass.

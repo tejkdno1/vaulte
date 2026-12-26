@@ -5,8 +5,10 @@ mod backup;
 mod engine;
 mod gate;
 mod guarded;
+mod https;
 mod profile;
 mod secrets;
+mod wireguard;
 
 pub use approve::{
     approve_confirm, approve_keep_rules, approve_learned, confirm, confirm_ready, default_state_dir,
@@ -22,6 +24,8 @@ pub use gate::{
     run_check_for_test,
 };
 pub use guarded::{BoxStartOptions, GuardConfig, GuardedBox, FRONT_HOST_PORT};
+pub use https::{ca_cert_path, ensure_local_cert, CADDY_IMAGE, HTTPS_HOST_PORT};
+pub use wireguard::{docker_handshake_check, prepare_wireguard, wg_dir, WG_IMAGE};
 pub use vaulte_checks::{CheckReport, Finding, GateDecision, OverrideRecord, Severity};
 pub use profile::{
     BoxProfile, NetworkKind, HARDENED_CPU_NANOS, HARDENED_MEMORY_BYTES, HARDENED_PIDS, RUNTIME_UID,
