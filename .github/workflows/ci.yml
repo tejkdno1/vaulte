@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docker version
+        run: |
+          docker version
+          python3 - <<'PY'
+          import json, subprocess
+          info = json.loads(subprocess.check_output(["docker", "version", "--format", "{{json .Server}}"]))
+          version = info.get("Version") or info.get("version") or ""
+          print("engine", version)
+          major = int(version.split(".")[0])
+          if major < 28:
+              raise SystemExit(f"Docker Engine 28+ required for isolated gateway mode, found {version}")
+          PY
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace -- --test-threads=1 --nocapture
+      - name: Audit
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
