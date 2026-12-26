@@ -1,6 +1,6 @@
 # Architecture
 
-Plain-language design. Product name: `keepstead`.
+Plain-language design. Product name: `Vaulte`.
 
 ## Picture
 
@@ -34,7 +34,7 @@ The app never sits on a network that has a default route to the internet. Caddy 
 
 ### CLI
 
-Commands: `init`, `check`, `test`, `review`, `deploy`, `status`, `logs`, `pause`, `rollback`.
+Commands: `init`, `check`, `test`, `review`, `approve`, `confirm`, `override`, `deploy`, `status`, `rollback`.
 
 The CLI is the owner interface. It talks to Docker, reads and writes local state, and prints plain summaries. It is the only component that can apply an approval.
 
@@ -90,7 +90,7 @@ Caddy terminates HTTPS, applies request size limits, rate limits, and a small se
 
 Caddy needs a path to the internet for certificates. The app does not share that path.
 
-Until milestone 7, local milestones may publish a localhost port for testing. Production traffic still goes through Caddy once that milestone lands.
+Until milestone 7, a deploy may publish a localhost front proxy on `127.0.0.1` only. The app container itself stays unpublished on the isolated network. The front proxy copies inbound browser traffic to the app. It does not give the app a new way out. Production traffic still goes through Caddy once that milestone lands.
 
 ### Private door
 
@@ -195,14 +195,14 @@ Every update takes the same path. If the update is blocked, the old version keep
 Linux:
 
 ```
-/var/lib/keepstead/
+/var/lib/vaulte/
   apps/<name>/
     intent.json
     approved.json          # digest, rule hash, destinations
     history/               # append-only events
     data/                  # app writable volume
   secrets/                 # age ciphertext
-/etc/keepstead/
+/etc/vaulte/
   config.toml
 ```
 

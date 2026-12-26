@@ -1,0 +1,23 @@
+{
+  "host": "macOS Docker Desktop",
+  "date": "2026-12-26",
+  "linux_tested": false,
+  "production_approved": false,
+  "fake_data": true,
+  "path": "vaulte CLI --app, confirm, local test answers",
+  "five_updates": {
+    "approvals_needed": 5,
+    "commands_typed": 12,
+    "downtime": 5,
+    "blocks": 1,
+    "false_alarms": 0
+  },
+  "by_update": {
+    "baseline": {"approvals_needed": 1, "commands_typed": 3, "downtime": 0, "blocks": 0, "false_alarms": 0},
+    "text_change": {"approvals_needed": 1, "commands_typed": 2, "downtime": 1, "blocks": 0, "false_alarms": 0},
+    "new_feature": {"approvals_needed": 1, "commands_typed": 2, "downtime": 1, "blocks": 0, "false_alarms": 0},
+    "library_upgrade": {"approvals_needed": 1, "commands_typed": 2, "downtime": 1, "blocks": 0, "false_alarms": 0},
+    "new_outside_service": {"approvals_needed": 1, "commands_typed": 3, "downtime": 1, "blocks": 0, "false_alarms": 0},
+    "bad_update": {"approvals_needed": 1, "commands_typed": 3, "downtime": 1, "blocks": 1, "false_alarms": 0}
+  }
+}

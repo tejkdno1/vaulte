@@ -1,4 +1,4 @@
-# keepstead
+# Vaulte
 
 A guarded box for one self-hosted app.
 
@@ -27,9 +27,11 @@ Say these openly, every time:
 
 ## Status
 
-Milestone 1: the box. One Python fixture runs in a hardened container on an isolated internal network. Break tests B1 to B12 each have a control that removes the matching protection.
+Milestone 7: secrets finished on this Mac for a development deploy. WireGuard, HTTPS, and backups are not started.
 
-There is no exit guard yet. In this milestone, "cannot reach the internet" means the app network has no route out.
+Linux is untested. Nothing is approved for production.
+
+A Mac pass is a development result only. Production claims wait for a Linux pass of the matching tests.
 
 Owner decisions so far:
 
@@ -37,7 +39,9 @@ Owner decisions so far:
 - Development: macOS
 - Windows: later
 - License: decide at release
-- Name: keepstead
+- Name: Vaulte
+- Linux test run: skipped for now
+- Production approval: none
 
 Read next:
 
@@ -45,7 +49,16 @@ Read next:
 - `docs/ARCHITECTURE.md` — components, networks, deploy and runtime flows
 - `docs/DESIGN.md` — repo layout, platform limits, crate plan, risks
 - `docs/BREAK_TESTS.md` — tests that try to violate a security rule
-- `docs/MILESTONE_1.md` — what this milestone built and how to run it
+- `docs/MILESTONE_1.md` — the box
+- `docs/MILESTONE_2.md` — the exit guard
+- `docs/MILESTONE_3.md` — test, review, approve, deploy, rollback
+- `docs/MILESTONE_4.md` — sample app updates
+- `docs/MILESTONE_5.md` — checks and gate
+- `docs/MILESTONE_6.md` — AI agent
+- `docs/MILESTONE_7.md` — secrets
+- `docs/LINUX_TESTS.md` — what must be tested on Linux
+- `docs/UNTESTED.md` — tests and live checks that have not been run
+- `examples/todo/` — the milestone 4 sample to-do app
 
 ## Supported hosts
 
@@ -53,12 +66,46 @@ Production is a Linux server with Docker Engine 28 or later.
 
 macOS with Docker Desktop is for development. The same Linux containers and break tests run there. A control is claimed for production only after it passes on Linux.
 
+Linux is untested. Nothing is approved for production.
+
 Windows comes later.
 
-## Run the milestone 1 tests
+## Run the tests
 
-Docker must be running. Then:
+On this small Mac, the current finish used only:
 
 ```
+cargo check --workspace
+cargo test -p vaulte-checks -- --test-threads=1
+cargo test -p vaulte-guard --bin vaulte-guard -- --test-threads=1
+cargo test -p vaulte-runner --lib -- --test-threads=1
+cargo test -p vaulte-ai -- --test-threads=1
+```
+
+Docker break tests and full Trivy or Semgrep scans were not run. The unrun list is in `docs/UNTESTED.md`. The full suite still needs Docker and the scanner images:
+
+```
+scripts/install-scanners.sh
 cargo test --workspace -- --test-threads=1 --nocapture
 ```
+
+## Try the sample to-do app
+
+Docker must be running. From this folder:
+
+```
+cargo run -p vaulte -- stop
+cargo run -p vaulte -- test --app examples/todo/versions/v0
+cargo run -p vaulte -- review
+```
+
+Copy the tested image digest, then:
+
+```
+cargo run -p vaulte -- approve --digest sha256:PASTE_DIGEST_HERE --accept-learned
+cargo run -p vaulte -- deploy
+```
+
+Open http://127.0.0.1:18080
+
+Updates with no new destinations use `cargo run -p vaulte -- confirm` after the test. The exact commands for the five updates are in `examples/todo/README.md`.

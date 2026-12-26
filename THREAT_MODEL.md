@@ -2,7 +2,9 @@
 
 This document says who we defend against, what we assume, and what we refuse to claim. It will change as later milestones add evidence.
 
-Product name: keepstead.
+Product name: Vaulte.
+
+Linux is untested. Nothing is approved for production.
 
 ## Promise
 

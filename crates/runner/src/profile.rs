@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 /// Non-root UID used by the milestone 1 Python fixtures.
 pub const RUNTIME_UID: u32 = 65532;
 pub const HARDENED_MEMORY_BYTES: i64 = 128 * 1024 * 1024;
@@ -24,6 +26,10 @@ pub struct BoxProfile {
     pub no_new_privileges: bool,
     pub mount_docker_socket: bool,
     pub extra_hosts: Vec<String>,
+    pub dns: Vec<String>,
+    pub env: Vec<String>,
+    pub data_dir: Option<PathBuf>,
+    pub extra_ro_binds: Vec<String>,
 }
 
 impl BoxProfile {
@@ -37,7 +43,31 @@ impl BoxProfile {
             no_new_privileges: true,
             mount_docker_socket: false,
             extra_hosts: Vec::new(),
+            dns: Vec::new(),
+            env: Vec::new(),
+            data_dir: None,
+            extra_ro_binds: Vec::new(),
         }
+    }
+
+    pub fn with_ro_bind(mut self, bind: String) -> Self {
+        self.extra_ro_binds.push(bind);
+        self
+    }
+
+    pub fn with_data_dir(mut self, data_dir: PathBuf) -> Self {
+        self.data_dir = Some(data_dir);
+        self
+    }
+
+    pub fn with_dns(mut self, dns: Vec<String>) -> Self {
+        self.dns = dns;
+        self
+    }
+
+    pub fn with_env(mut self, env: Vec<String>) -> Self {
+        self.env = env;
+        self
     }
 
     pub fn without_readonly_root(mut self) -> Self {

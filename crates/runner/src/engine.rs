@@ -23,6 +23,7 @@ use crate::profile::{
 
 static NAME_SEQ: AtomicU64 = AtomicU64::new(1);
 static IMAGES: OnceCell<FixtureImages> = OnceCell::const_new();
+static GUARD_IMAGES: OnceCell<(String, String)> = OnceCell::const_new();
 
 #[derive(Debug, Error)]
 pub enum EngineError {
@@ -130,11 +131,30 @@ impl Engine {
 
     async fn build_fixtures(&self) -> Result<FixtureImages, EngineError> {
         let root = Self::workspace_root();
-        let distroless = "keepstead-m1-python-hello:local".to_string();
-        let shell = "keepstead-m1-python-hello-shell:local".to_string();
+        let distroless = "vaulte-m1-python-hello:local".to_string();
+        let shell = "vaulte-m1-python-hello-shell:local".to_string();
         build_image(&root.join("fixtures/python-hello"), &distroless)?;
         build_image(&root.join("fixtures/python-hello-shell"), &shell)?;
         Ok(FixtureImages { distroless, shell })
+    }
+
+    pub async fn start_box_on_network(
+        &self,
+        profile: BoxProfile,
+        network: &str,
+    ) -> Result<BoxHandle, EngineError> {
+        let container = unique_name("vaulte-box");
+        self.create_and_start(&container, &profile, Some(network))
+            .await?;
+        Ok(BoxHandle {
+            engine: self.clone(),
+            started: StartedBox {
+                container,
+                network: None,
+                image: profile.image.clone(),
+                profile,
+            },
+        })
     }
 
     pub async fn start_box(&self, profile: BoxProfile) -> Result<BoxHandle, EngineError> {
@@ -143,7 +163,7 @@ impl Engine {
             NetworkKind::PlainInternal => Some(self.create_network(NetworkKind::PlainInternal).await?),
             NetworkKind::Bridge => None,
         };
-        let container = unique_name("ks-box");
+        let container = unique_name("vaulte-box");
         self.create_and_start(&container, &profile, network.as_deref())
             .await?;
         Ok(BoxHandle {
@@ -159,7 +179,7 @@ impl Engine {
 
     pub async fn start_helper_http(&self, network: Option<&str>) -> Result<String, EngineError> {
         let images = self.fixture_images().await?;
-        let name = unique_name("ks-peer");
+        let name = unique_name("vaulte-peer");
         let mut profile = BoxProfile::hardened(images.shell.clone());
         profile.network = if network.is_some() {
             NetworkKind::IsolatedInternal
@@ -173,9 +193,9 @@ impl Engine {
 
     pub async fn create_network(&self, kind: NetworkKind) -> Result<String, EngineError> {
         let name = unique_name(match kind {
-            NetworkKind::IsolatedInternal => "ks-iso",
-            NetworkKind::PlainInternal => "ks-plain",
-            NetworkKind::Bridge => "ks-bridge",
+            NetworkKind::IsolatedInternal => "vaulte-iso",
+            NetworkKind::PlainInternal => "vaulte-plain",
+            NetworkKind::Bridge => "vaulte-bridge",
         });
         let mut options = HashMap::new();
         let internal = match kind {
@@ -201,7 +221,7 @@ impl Engine {
                 enable_ipv6: Some(false),
                 options: Some(options),
                 labels: Some(HashMap::from([(
-                    "keepstead.milestone".into(),
+                    "vaulte.milestone".into(),
                     "1".into(),
                 )])),
                 ..Default::default()
@@ -224,9 +244,15 @@ impl Engine {
         let tmpfs_opt = format!("{tmp_flags},uid={RUNTIME_UID},gid={RUNTIME_UID},mode=1777");
         let mut tmpfs = HashMap::new();
         tmpfs.insert("/tmp".into(), tmpfs_opt.clone());
-        tmpfs.insert("/data".into(), tmpfs_opt);
+        if profile.data_dir.is_none() {
+            tmpfs.insert("/data".into(), tmpfs_opt);
+        }
 
         let mut binds = Vec::new();
+        if let Some(data_dir) = &profile.data_dir {
+            binds.push(format!("{}:/data:rw", data_dir.display()));
+        }
+        binds.extend(profile.extra_ro_binds.clone());
         if profile.mount_docker_socket {
             binds.push("/var/run/docker.sock:/var/run/docker.sock".into());
         }
@@ -263,6 +289,11 @@ impl Engine {
             } else {
                 Some(profile.extra_hosts.clone())
             },
+            dns: if profile.dns.is_empty() {
+                None
+            } else {
+                Some(profile.dns.clone())
+            },
             publish_all_ports: Some(false),
             ..Default::default()
         };
@@ -270,6 +301,11 @@ impl Engine {
         let body = ContainerCreateBody {
             image: Some(profile.image.clone()),
             user: Some(format!("{RUNTIME_UID}:{RUNTIME_UID}")),
+            env: if profile.env.is_empty() {
+                None
+            } else {
+                Some(profile.env.clone())
+            },
             host_config: Some(host_config),
             networking_config,
             ..Default::default()
@@ -298,6 +334,144 @@ impl Engine {
         Err(EngineError::Message(format!(
             "container {name} did not start"
         )))
+    }
+
+    pub async fn image_id(&self, name: &str) -> Result<String, EngineError> {
+        let output = Command::new("docker")
+            .args(["image", "inspect", "--format", "{{.Id}}", name])
+            .output()
+            .map_err(|err| EngineError::Message(format!("docker image inspect failed: {err}")))?;
+        if !output.status.success() {
+            return Err(EngineError::Message(format!(
+                "image {name} is missing: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+        let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if id.is_empty() {
+            return Err(EngineError::Message(format!("image {name} has no digest")));
+        }
+        Ok(id)
+    }
+
+    pub async fn image_ca_bundle(&self, image: &str) -> Result<String, EngineError> {
+        let name = format!(
+            "vaulte-ca-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let created = Command::new("docker")
+            .args(["create", "--name", &name, image])
+            .output()
+            .map_err(|err| EngineError::Message(format!("docker create failed: {err}")))?;
+        if !created.status.success() {
+            return Err(EngineError::Message(format!(
+                "could not inspect image CA bundle: {}",
+                String::from_utf8_lossy(&created.stderr)
+            )));
+        }
+        let dest = std::env::temp_dir().join(format!("{name}.crt"));
+        let copied = Command::new("docker")
+            .args([
+                "cp",
+                &format!("{name}:/etc/ssl/certs/ca-certificates.crt"),
+                dest.to_str().unwrap_or("/tmp/vaulte-ca.crt"),
+            ])
+            .output();
+        let _ = Command::new("docker").args(["rm", "-f", &name]).output();
+        let copied = copied.map_err(|err| EngineError::Message(format!("docker cp failed: {err}")))?;
+        if !copied.status.success() {
+            return Err(EngineError::Message(
+                "image has no CA bundle to combine with the test CA".into(),
+            ));
+        }
+        let text = std::fs::read_to_string(&dest)
+            .map_err(|err| EngineError::Message(err.to_string()))?;
+        let _ = std::fs::remove_file(&dest);
+        Ok(text)
+    }
+
+    pub async fn container_image_id(&self, name: &str) -> Result<String, EngineError> {
+        let inspect = self.inspect_container(name).await?;
+        inspect
+            .image
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| EngineError::Message(format!("{name} has no image id")))
+    }
+
+    pub async fn container_running(&self, name: &str) -> Result<bool, EngineError> {
+        match self.inspect_container(name).await {
+            Ok(inspect) => Ok(inspect
+                .state
+                .as_ref()
+                .and_then(|state| state.running)
+                .unwrap_or(false)),
+            Err(_) => Ok(false),
+        }
+    }
+
+    pub fn inspect_python_app(dir: &Path) -> Result<(), EngineError> {
+        if !dir.is_dir() {
+            return Err(EngineError::Message(format!(
+                "app folder {} is missing",
+                dir.display()
+            )));
+        }
+        if !dir.join("Dockerfile").is_file() {
+            return Err(EngineError::Message(
+                "simple Python apps need a Dockerfile in the app folder".into(),
+            ));
+        }
+        let has_python = dir.join("app.py").is_file()
+            || std::fs::read_dir(dir)
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|entry| {
+                    entry
+                        .path()
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        == Some("py")
+                });
+        if !has_python {
+            return Err(EngineError::Message(
+                "simple Python apps need a .py file in the app folder".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn build_python_app(&self, dir: &Path) -> Result<(String, String), EngineError> {
+        Self::inspect_python_app(dir)?;
+        let name = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("app");
+        let tag = format!("vaulte-app-{name}:local");
+        build_image(dir, &tag)?;
+        let digest = self.image_id(&tag).await?;
+        Ok((tag, digest))
+    }
+
+    pub async fn build_m3_fixture(&self, variant: &str) -> Result<(String, String), EngineError> {
+        let root = Self::workspace_root();
+        let (dir, tag) = match variant {
+            "v2" => (
+                root.join("fixtures/python-hello-outbound-v2"),
+                "vaulte-m3-python-hello-v2:local",
+            ),
+            _ => (
+                root.join("fixtures/python-hello-outbound"),
+                "vaulte-m3-python-hello:local",
+            ),
+        };
+        build_image(&dir, tag)?;
+        let digest = self.image_id(tag).await?;
+        Ok((tag.to_string(), digest))
     }
 
     pub async fn inspect_container(
@@ -456,6 +630,189 @@ impl Engine {
         })
     }
 
+    pub async fn stop_container(&self, name: &str) -> Result<(), EngineError> {
+        match self.docker.stop_container(name, None).await {
+            Ok(_) => Ok(()),
+            Err(bollard::errors::Error::DockerResponseServerError {
+                status_code: 304, ..
+            }) => Ok(()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    pub async fn fixture_front_image(&self) -> Result<String, EngineError> {
+        let image = "vaulte-front-proxy:local".to_string();
+        let root = Self::workspace_root();
+        build_image(&root.join("fixtures/front-proxy"), &image)?;
+        Ok(image)
+    }
+
+    pub async fn start_front_proxy(
+        &self,
+        image: &str,
+        door: &str,
+        internal: &str,
+        app_ip: &str,
+        host_port: u16,
+    ) -> Result<String, EngineError> {
+        let name = unique_name("vaulte-front");
+        let mut port_bindings = HashMap::new();
+        port_bindings.insert(
+            "8080/tcp".into(),
+            Some(vec![bollard::models::PortBinding {
+                host_ip: Some("127.0.0.1".into()),
+                host_port: Some(host_port.to_string()),
+            }]),
+        );
+        let host_config = HostConfig {
+            memory: Some(HARDENED_MEMORY_BYTES),
+            nano_cpus: Some(HARDENED_CPU_NANOS),
+            pids_limit: Some(HARDENED_PIDS),
+            readonly_rootfs: Some(true),
+            cap_drop: Some(vec!["ALL".into()]),
+            security_opt: Some(vec!["no-new-privileges:true".into()]),
+            privileged: Some(false),
+            network_mode: Some(door.to_string()),
+            port_bindings: Some(port_bindings),
+            publish_all_ports: Some(false),
+            tmpfs: Some(HashMap::from([(
+                "/tmp".into(),
+                "rw,noexec,nosuid,nodev,size=16777216".into(),
+            )])),
+            ..Default::default()
+        };
+        let body = ContainerCreateBody {
+            image: Some(image.to_string()),
+            user: Some(format!("{RUNTIME_UID}:{RUNTIME_UID}")),
+            env: Some(vec![
+                format!("APP_HOST={app_ip}"),
+                "APP_PORT=8080".into(),
+                "LISTEN_PORT=8080".into(),
+            ]),
+            exposed_ports: Some(vec!["8080/tcp".into()]),
+            host_config: Some(host_config),
+            networking_config: Some(NetworkingConfig {
+                endpoints_config: Some(HashMap::from([(
+                    door.to_string(),
+                    EndpointSettings::default(),
+                )])),
+            }),
+            ..Default::default()
+        };
+        let options = CreateContainerOptionsBuilder::default().name(&name).build();
+        self.docker.create_container(Some(options), body).await?;
+        self.docker.start_container(&name, None).await?;
+        self.wait_until_running(&name).await?;
+        self.connect_container_to_network(&name, internal).await?;
+        Ok(name)
+    }
+
+    pub async fn published_host_ips(&self, name: &str) -> Result<Vec<String>, EngineError> {
+        let inspect = self.inspect_container(name).await?;
+        let mut ips = Vec::new();
+        if let Some(bindings) = inspect
+            .host_config
+            .and_then(|config| config.port_bindings)
+        {
+            for binds in bindings.values().flatten() {
+                for bind in binds {
+                    if let Some(ip) = bind.host_ip.clone() {
+                        ips.push(ip);
+                    }
+                }
+            }
+        }
+        Ok(ips)
+    }
+
+    pub async fn fixture_guard_images(&self) -> Result<(String, String), EngineError> {
+        let images = GUARD_IMAGES
+            .get_or_try_init(|| async {
+                let guard = "vaulte-m2-guard:local".to_string();
+                let dns = "vaulte-m2-dns-fake:local".to_string();
+                let root = Self::workspace_root();
+                build_image_file(&root, &root.join("images/guard/Dockerfile"), &guard)?;
+                build_image(&root.join("fixtures/dns-fake"), &dns)?;
+                Ok::<_, EngineError>((guard, dns))
+            })
+            .await?;
+        Ok(images.clone())
+    }
+
+    pub async fn start_dns_fixture(&self, image: &str, network: &str) -> Result<String, EngineError> {
+        let name = unique_name("vaulte-dns");
+        let host_config = HostConfig {
+            network_mode: Some(network.to_string()),
+            cap_drop: Some(vec!["ALL".into()]),
+            cap_add: Some(vec!["NET_BIND_SERVICE".into()]),
+            security_opt: Some(vec!["no-new-privileges:true".into()]),
+            ..Default::default()
+        };
+        let body = ContainerCreateBody {
+            image: Some(image.to_string()),
+            host_config: Some(host_config),
+            networking_config: Some(NetworkingConfig {
+                endpoints_config: Some(HashMap::from([(
+                    network.to_string(),
+                    EndpointSettings::default(),
+                )])),
+            }),
+            ..Default::default()
+        };
+        let options = CreateContainerOptionsBuilder::default().name(&name).build();
+        self.docker.create_container(Some(options), body).await?;
+        self.docker.start_container(&name, None).await?;
+        self.wait_until_running(&name).await?;
+        Ok(name)
+    }
+
+    pub async fn start_guard_container(
+        &self,
+        image: &str,
+        egress: &str,
+        internal: &str,
+        log_dir: &str,
+        args: Vec<String>,
+    ) -> Result<String, EngineError> {
+        let name = unique_name("vaulte-guard");
+        let host_config = HostConfig {
+            memory: Some(HARDENED_MEMORY_BYTES),
+            nano_cpus: Some(HARDENED_CPU_NANOS),
+            pids_limit: Some(HARDENED_PIDS),
+            readonly_rootfs: Some(true),
+            cap_drop: Some(vec!["ALL".into()]),
+            cap_add: Some(vec!["NET_BIND_SERVICE".into()]),
+            security_opt: Some(vec!["no-new-privileges:true".into()]),
+            privileged: Some(false),
+            network_mode: Some(egress.to_string()),
+            binds: Some(vec![format!("{log_dir}:/events")]),
+            tmpfs: Some(HashMap::from([(
+                "/tmp".into(),
+                "rw,noexec,nosuid,nodev,size=16777216".into(),
+            )])),
+            ..Default::default()
+        };
+        let body = ContainerCreateBody {
+            image: Some(image.to_string()),
+            user: Some("65531:65531".into()),
+            cmd: Some(args),
+            host_config: Some(host_config),
+            networking_config: Some(NetworkingConfig {
+                endpoints_config: Some(HashMap::from([(
+                    egress.to_string(),
+                    EndpointSettings::default(),
+                )])),
+            }),
+            ..Default::default()
+        };
+        let options = CreateContainerOptionsBuilder::default().name(&name).build();
+        self.docker.create_container(Some(options), body).await?;
+        self.docker.start_container(&name, None).await?;
+        self.wait_until_running(&name).await?;
+        self.connect_container_to_network(&name, internal).await?;
+        Ok(name)
+    }
+
     pub async fn remove_container(&self, name: &str) -> Result<(), EngineError> {
         let options = RemoveContainerOptionsBuilder::default().force(true).build();
         match self.docker.remove_container(name, Some(options)).await {
@@ -497,11 +854,24 @@ impl BoxHandle {
                 .python(
                     r#"
 import urllib.request
-print(urllib.request.urlopen("http://127.0.0.1:8080/", timeout=1).read().decode())
+ready = False
+for path in ("/health", "/"):
+    try:
+        response = urllib.request.urlopen("http://127.0.0.1:8080" + path, timeout=1)
+        if 200 <= response.status < 300:
+            print("READY", path, response.status)
+            ready = True
+            break
+    except Exception:
+        pass
+if not ready:
+    raise SystemExit(1)
 "#,
                 )
                 .await?;
-            if result.succeeded() && result.stdout.contains("keepstead-hello") {
+            if result.succeeded()
+                && (result.stdout.contains("READY") || result.stdout.contains("vaulte-hello"))
+            {
                 return Ok(());
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -531,8 +901,19 @@ fn unique_name(prefix: &str) -> String {
 }
 
 fn build_image(context: &Path, tag: &str) -> Result<(), EngineError> {
+    build_image_file(context, &context.join("Dockerfile"), tag)
+}
+
+fn build_image_file(context: &Path, dockerfile: &Path, tag: &str) -> Result<(), EngineError> {
     let output = Command::new("docker")
-        .args(["build", "-t", tag, context.to_str().unwrap_or(".")])
+        .args([
+            "build",
+            "-t",
+            tag,
+            "-f",
+            dockerfile.to_str().unwrap_or("Dockerfile"),
+            context.to_str().unwrap_or("."),
+        ])
         .output()
         .map_err(|err| EngineError::Message(format!("docker build failed to start: {err}")))?;
     if !output.status.success() {

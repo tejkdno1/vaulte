@@ -1,11 +1,31 @@
 #![forbid(unsafe_code)]
 
+mod approve;
 mod engine;
+mod gate;
+mod guarded;
 mod profile;
+mod secrets;
+
+pub use approve::{
+    approve_confirm, approve_keep_rules, approve_learned, confirm, confirm_ready, default_state_dir,
+    deploy, load_approved, load_running, load_test, review_text, rollback, run_test, run_test_app,
+    state_dir_for_app, stop_running, Approved, Running, TestRecord, TEST_KEY,
+};
 
 pub use engine::{
     BoxHandle, Engine, EngineError, ExecResult, FixtureImages, ProbeOutcome, Reach, StartedBox,
 };
+pub use gate::{
+    add_override, check_summary, gate_allows, load_check, load_overrides, require_gate,
+    run_check_for_test,
+};
+pub use guarded::{BoxStartOptions, GuardConfig, GuardedBox, FRONT_HOST_PORT};
+pub use vaulte_checks::{CheckReport, Finding, GateDecision, OverrideRecord, Severity};
 pub use profile::{
     BoxProfile, NetworkKind, HARDENED_CPU_NANOS, HARDENED_MEMORY_BYTES, HARDENED_PIDS, RUNTIME_UID,
+};
+pub use secrets::{
+    delete_secret, export_identity, identity_path, inject_runtime_secrets, list_secrets, set_secret,
+    wipe_runtime_secrets,
 };

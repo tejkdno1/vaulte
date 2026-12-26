@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }}</title>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+  <p>{{ subtitle }}</p>
+  <form method="post" action="/add">
+    <input name="title" placeholder="New task">
+    <button type="submit">Add</button>
+  </form>
+  <ul>
+    {% for item in items %}
+    <li>{{ item.title }}{% if item.done %} (done){% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p>Outside check: {{ outside }}</p>
+  <p>Data mode: {{ data_mode }}</p>
+</body>
+</html>

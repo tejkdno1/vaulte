@@ -1,19 +1,134 @@
 #![forbid(unsafe_code)]
 
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand};
-use keepstead_runner::{BoxProfile, Engine};
+use vaulte_ai::{
+    accept_proposal, build_copy, config_from_env, load_proposal, preview_text, provider_from_env,
+    run_agent, show_proposal, work_dir, AgentMode, AgentRequest,
+};
+use vaulte_runner::{
+    add_override, approve_keep_rules, approve_learned, check_summary, confirm, default_state_dir,
+    deploy, gate_allows, load_approved, load_running, load_test, review_text, rollback, run_check_for_test,
+    run_test, run_test_app, state_dir_for_app, stop_running, Engine, FRONT_HOST_PORT, delete_secret,
+    export_identity, identity_path, list_secrets, set_secret, wipe_runtime_secrets,
+};
 
 #[derive(Parser)]
-#[command(name = "keepstead", about = "Guarded box for one self-hosted app")]
+#[command(name = "vaulte", about = "Guarded box for one self-hosted app")]
 struct Cli {
+    #[arg(long, global = true)]
+    state_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Commands,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Start the milestone 1 Python fixture in a hardened box and check HTTP.
-    Demo,
+    /// Run Trivy, Semgrep, and settings checks on the tested image.
+    Check,
+    /// Allow a serious finding for a limited time. Owner only.
+    Override {
+        #[arg(long)]
+        finding: String,
+        #[arg(long)]
+        reason: String,
+        #[arg(long)]
+        expires: String,
+        #[arg(long, default_value_t = false)]
+        confirm: bool,
+    },
+    /// Build the fixture or a simple Python app folder, then test with fake data.
+    Test {
+        #[arg(long, default_value = "v1")]
+        variant: String,
+        /// Folder of a simple Python app. Milestone 4 supports this path.
+        #[arg(long)]
+        app: Option<PathBuf>,
+    },
+    /// Show the plain-language summary. New destinations come first.
+    Review,
+    /// Approve the tested image and keep current rules. No digest to copy.
+    Confirm,
+    /// Approve the tested digest.
+    Approve {
+        #[arg(long)]
+        digest: String,
+        #[arg(long, default_value_t = false)]
+        accept_learned: bool,
+        /// Approve the new image and keep the previously approved destinations.
+        #[arg(long, default_value_t = false)]
+        keep_rules: bool,
+    },
+    /// Start the approved digest with the approved enforce rules.
+    Deploy,
+    /// Return to the previous approved digest and rules.
+    Rollback,
+    /// Show what is approved and what is running.
+    Status,
+    /// Stop the development deploy started by this CLI.
+    Stop,
+    /// Ask the helper questions and propose a diff on a copy. Does not deploy.
+    Ask {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long, default_value = "")]
+        intent: String,
+        /// Send the previewed copy to the model. Required before the first request.
+        #[arg(long, default_value_t = false)]
+        confirm_send: bool,
+    },
+    /// Explain a block or finding. Does not change rules.
+    Explain {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long, default_value = "")]
+        text: String,
+        /// Send the previewed copy to the model. Required before the first request.
+        #[arg(long, default_value_t = false)]
+        confirm_send: bool,
+    },
+    /// Show the AI proposed diff and apply it only after confirmation. Does not deploy.
+    Accept {
+        #[arg(long)]
+        app: PathBuf,
+        /// Apply the proposed diff after you have read it.
+        #[arg(long, default_value_t = false)]
+        confirm: bool,
+    },
+    /// Store an app secret with age. The value is read from stdin and is not printed.
+    SecretSet {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long)]
+        name: String,
+    },
+    /// List secret names. Values are not shown.
+    SecretList {
+        #[arg(long)]
+        app: PathBuf,
+    },
+    /// Delete one encrypted secret. Does not print the value.
+    SecretDelete {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value_t = false)]
+        confirm: bool,
+    },
+    /// Copy the age identity to a path you choose. The key is not printed.
+    SecretExportIdentity {
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Show where the age identity is stored. The key is not printed.
+    SecretIdentityPath {
+        #[arg(long)]
+        app: PathBuf,
+    },
 }
 
 #[tokio::main]
@@ -24,29 +139,296 @@ async fn main() {
     }
 }
 
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let cli = Cli::parse();
-    match cli.command {
-        Commands::Demo => demo().await,
+fn resolve_state_dir(cli: &Cli) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if let Some(state_dir) = &cli.state_dir {
+        return Ok(state_dir.clone());
     }
+    let app_for_state = match &cli.command {
+        Commands::Test {
+            app: Some(app), ..
+        }
+        | Commands::SecretSet { app, .. }
+        | Commands::SecretList { app }
+        | Commands::SecretDelete { app, .. }
+        | Commands::SecretExportIdentity { app, .. }
+        | Commands::SecretIdentityPath { app } => Some(app),
+        _ => None,
+    };
+    if let Some(app) = app_for_state {
+        let state_dir = state_dir_for_app(app);
+        let marker = vaulte_runner::Engine::workspace_root()
+            .join(".vaulte")
+            .join("current-state");
+        if let Some(parent) = marker.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&marker, state_dir.to_string_lossy().as_bytes())?;
+        return Ok(state_dir);
+    }
+    let marker = vaulte_runner::Engine::workspace_root()
+        .join(".vaulte")
+        .join("current-state");
+    if let Ok(text) = std::fs::read_to_string(&marker) {
+        let path = PathBuf::from(text.trim());
+        if !path.as_os_str().is_empty() {
+            return Ok(path);
+        }
+    }
+    Ok(default_state_dir())
 }
 
-async fn demo() -> Result<(), Box<dyn std::error::Error>> {
-    let engine = Engine::connect()?;
-    engine.ping().await?;
-    let images = engine.fixture_images().await?;
-    let boxed = engine
-        .start_box(BoxProfile::hardened(images.distroless.clone()))
-        .await?;
-    boxed.wait_http().await?;
-    let inspect = engine.inspect_container(boxed.name()).await?;
-    let host = inspect.host_config.unwrap_or_default();
-    println!("keepstead milestone 1 demo");
-    println!("container: {}", boxed.name());
-    println!("image: {}", images.distroless);
-    println!("read-only root: {:?}", host.readonly_rootfs);
-    println!("user: 65532");
-    println!("HTTP: keepstead-hello");
-    boxed.cleanup().await?;
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    let state_dir = resolve_state_dir(&cli)?;
+    match cli.command {
+        Commands::Check => {
+            let test = load_test(&state_dir)?;
+            let _report = run_check_for_test(&state_dir, &test, None, None)?;
+            print!("{}", check_summary(&state_dir));
+            if !gate_allows(&state_dir)? {
+                std::process::exit(1);
+            }
+        }
+        Commands::Override {
+            finding,
+            reason,
+            expires,
+            confirm,
+        } => {
+            let record = add_override(&state_dir, &finding, &reason, &expires, confirm)?;
+            println!("Override recorded for {}", record.finding_id);
+            println!("Expires: {}", record.expires);
+            println!("Reason: {}", record.reason);
+        }
+        Commands::Test { variant, app } => {
+            let engine = Engine::connect()?;
+            let record = if let Some(app) = app {
+                run_test_app(&engine, &state_dir, &app).await?
+            } else {
+                let marker = Engine::workspace_root()
+                    .join(".vaulte")
+                    .join("current-state");
+                if cli.state_dir.is_none() {
+                    if let Some(parent) = marker.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(&marker, state_dir.to_string_lossy().as_bytes())?;
+                }
+                run_test(&engine, &state_dir, &variant).await?
+            };
+            println!("Test finished.");
+            println!("Image: {}", record.digest);
+            print!("{}", review_text(&state_dir)?);
+        }
+        Commands::Review => {
+            print!("{}", review_text(&state_dir)?);
+        }
+        Commands::Confirm => {
+            let engine = Engine::connect()?;
+            print!("{}", review_text(&state_dir)?);
+            match confirm(&engine, &state_dir).await {
+                Ok(running) => {
+                    println!("Confirmed and deployed {}", running.digest);
+                    if running.front_port != 0 {
+                        println!("Open http://127.0.0.1:{}", running.front_port);
+                    }
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Approve {
+            digest,
+            accept_learned,
+            keep_rules,
+        } => {
+            let approved = if keep_rules {
+                approve_keep_rules(&state_dir, &digest)?
+            } else if accept_learned {
+                approve_learned(&state_dir, &digest)?
+            } else {
+                return Err(
+                    "approve needs --accept-learned or --keep-rules after you read the review"
+                        .into(),
+                );
+            };
+            println!("Approved {}", approved.digest);
+            println!("Rules: {}", approved.allow.join(", "));
+            println!("Production mode: enforce");
+        }
+        Commands::Deploy => {
+            let engine = Engine::connect()?;
+            match deploy(&engine, &state_dir).await {
+                Ok(running) => {
+                    println!("Deployed {}", running.digest);
+                    println!("App container: {}", running.app);
+                    if running.front_port != 0 {
+                        println!("Open http://127.0.0.1:{}", running.front_port);
+                    } else {
+                        println!("Open http://127.0.0.1:{FRONT_HOST_PORT}");
+                    }
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Commands::Rollback => {
+            let engine = Engine::connect()?;
+            let running = rollback(&engine, &state_dir).await?;
+            println!("Rolled back to {}", running.digest);
+            if running.front_port != 0 {
+                println!("Open http://127.0.0.1:{}", running.front_port);
+            }
+        }
+        Commands::Status => {
+            if let Ok(approved) = load_approved(&state_dir) {
+                println!("Approved: {}", approved.digest);
+                println!("Rules: {}", approved.allow.join(", "));
+            } else {
+                println!("Approved: none");
+            }
+            if let Ok(running) = load_running(&state_dir) {
+                println!("Running: {}", running.digest);
+                if running.front_port != 0 {
+                    println!("Open http://127.0.0.1:{}", running.front_port);
+                }
+            } else {
+                println!("Running: none");
+            }
+            print!("{}", check_summary(&state_dir));
+            println!("Linux is untested. Nothing is approved for production.");
+        }
+        Commands::Stop => {
+            let engine = Engine::connect()?;
+            if let Ok(running) = load_running(&state_dir) {
+                stop_running(&engine, &running).await;
+                wipe_runtime_secrets(&state_dir);
+                println!("Stopped {}", running.app);
+            } else {
+                wipe_runtime_secrets(&state_dir);
+                println!("Nothing running.");
+            }
+        }
+        Commands::SecretSet { name, .. } => {
+            let mut value = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut value)?;
+            let value = value.trim_end_matches(['\n', '\r']).to_string();
+            set_secret(&state_dir, &name, &value)?;
+            println!("Stored secret {name}");
+            println!("The value is not shown.");
+        }
+        Commands::SecretList { .. } => {
+            let names = list_secrets(&state_dir)?;
+            if names.is_empty() {
+                println!("Secrets: none");
+            } else {
+                println!("Secrets:");
+                for name in names {
+                    println!("- {name}");
+                }
+            }
+            println!("Values are not shown.");
+        }
+        Commands::SecretDelete { name, confirm, .. } => {
+            delete_secret(&state_dir, &name, confirm)?;
+            println!("Deleted secret {name}");
+            println!("The value is not shown. Redeploy to stop injecting it.");
+        }
+        Commands::SecretExportIdentity { out, .. } => {
+            export_identity(&state_dir, &out)?;
+            println!("Copied the age identity to {}", out.display());
+            println!("The key is not printed. Keep that copy off this Mac.");
+        }
+        Commands::SecretIdentityPath { .. } => {
+            println!("Age identity: {}", identity_path(&state_dir).display());
+            println!("The key is not printed.");
+        }
+        Commands::Ask {
+            app,
+            intent,
+            confirm_send,
+        } => {
+            run_ai(app, intent, String::new(), AgentMode::Build, confirm_send)?;
+        }
+        Commands::Explain {
+            app,
+            text,
+            confirm_send,
+        } => {
+            let block = if text.is_empty() {
+                check_summary(&state_dir)
+            } else {
+                text
+            };
+            run_ai(app, String::new(), block, AgentMode::Explain, confirm_send)?;
+        }
+        Commands::Accept { app, confirm } => {
+            let workspace = Engine::workspace_root();
+            let proposal = load_proposal(&workspace, &app)?;
+            print!("{}", show_proposal(&proposal));
+            if !confirm {
+                println!("Nothing applied. Re-run with --confirm after you read the diff.");
+                return Ok(());
+            }
+            match accept_proposal(&workspace, &app, true) {
+                Ok(_) => {
+                    println!("Accepted the proposed diff.");
+                    println!("This did not deploy. Test, checks, and approval still apply.");
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn run_ai(
+    app: PathBuf,
+    intent: String,
+    block_text: String,
+    mode: AgentMode,
+    confirm_send: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let workspace = Engine::workspace_root();
+    let config = config_from_env();
+    let preview = build_copy(&app, &work_dir(&workspace, &app))?;
+    print!("{}", preview_text(&preview, &config.summary()));
+    if !confirm_send {
+        println!("Nothing was sent. Re-run with --confirm-send after you read this preview.");
+        return Ok(());
+    }
+    let (_config, model) = provider_from_env()?;
+    let request = AgentRequest {
+        workspace,
+        app_dir: app,
+        intent,
+        mode,
+        block_text,
+    };
+    let result = run_agent(&request, model.as_ref(), true)?;
+    if let Some(reply) = result.reply {
+        if !reply.questions.is_empty() {
+            println!("Questions:");
+            for question in reply.questions {
+                println!("- {question}");
+            }
+        }
+        if !reply.explanation.is_empty() {
+            println!("Explanation:");
+            println!("{}", reply.explanation);
+        }
+    }
+    if !result.diff.is_empty() {
+        println!("Proposed diff on the copy:");
+        print!("{}", result.diff);
+    }
+    println!("The AI cannot approve, deploy, override, or change rules.");
     Ok(())
 }

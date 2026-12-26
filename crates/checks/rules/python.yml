@@ -1,0 +1,24 @@
+rules:
+  - id: python.hardcoded-secret
+    languages: [python]
+    severity: ERROR
+    message: A secret-like value is written in source. The value is not shown.
+    patterns:
+      - pattern-either:
+          - pattern: $X = "AKIA..."
+          - pattern: password = "..."
+          - pattern: api_key = "..."
+          - pattern: secret = "..."
+  - id: python.debug-true
+    languages: [python]
+    severity: WARNING
+    message: Debug mode is turned on in source.
+    patterns:
+      - pattern-either:
+          - pattern: DEBUG = True
+          - pattern: debug=True
+  - id: python.bind-all-interfaces
+    languages: [python]
+    severity: WARNING
+    message: The app binds to all interfaces.
+    pattern: '"0.0.0.0"'

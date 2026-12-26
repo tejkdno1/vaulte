@@ -12,18 +12,19 @@ Recorded 26 December 2026:
 - Development: macOS
 - Windows: later
 - License: decide at release
-- Name: keepstead
+- Name: Vaulte
 
 The original working name `appbox` was dropped because [appbox.co](https://www.appbox.co/) already sells hosted apps.
 
 ## Name
 
-The owner chose `keepstead` on 26 December 2026.
+The owner first chose `keepstead` on 26 December 2026, then renamed the product to `Vaulte` the same day.
 
 Earlier candidates, checked the same day:
 
 | Name | crates.io | What else turned up | Fit |
 |---|---|---|---|
+| `Vaulte` | not rechecked after the rename | Chosen by the owner as the product name. | Current name. |
 | `keepstead` | free | A personal LiDAR side-project mention. No GitHub product repo found. | A stead is a place you keep. Matches a guarded home for one app. |
 | `cordstead` | free | No GitHub repository. Cordstead Ltd in the UK and Cordstead LLC in Montana exist as small companies. | Same meaning, slightly more coined. Company-name overlap needs a trademark check. |
 | `glasskeel` | free | A Moltbook agent username. No crate or product found. | The keel is the hidden support. Glass says the rules stay visible. |
@@ -49,7 +50,7 @@ Break tests B10 to B12 record the real result.
 Cargo workspace, added in milestone 1:
 
 ```
-keepstead/
+vaulte/
   README.md
   THREAT_MODEL.md
   LICENSE
@@ -189,7 +190,7 @@ This machine has Docker 29.3.1 and stable Rust.
 
 7. **Record mode is incomplete.** A test run sees only the paths the test exercised. A monthly job or an error path can need a new host later. That shows up as a block, which is correct, and as an interruption, which milestone 4 must count.
 
-8. **The control plane is powerful.** The CLI needs the Docker socket. Anyone with that socket can undo the box. Mitigation: document it; keep admin off the public door; later, a dedicated `keepstead` user.
+8. **The control plane is powerful.** The CLI needs the Docker socket. Anyone with that socket can undo the box. Mitigation: document it; keep admin off the public door; later, a dedicated `vaulte` user.
 
 9. **Scanners are noisy and incomplete.** Trivy and Semgrep miss things and also flag things the owner may override. A failed scanner run must not look like a clean scan.
 
@@ -215,6 +216,26 @@ Started. See `docs/MILESTONE_1.md`.
 - Break tests B1 to B12 in `docs/BREAK_TESTS.md`, each with a control that removes the matching protection.
 - A normal-app test that the fixture still serves HTTP.
 - No exit guard yet, so "cannot reach the internet" means the app network has no route out.
+
+## Milestone 2
+
+Started on this Mac. See `docs/MILESTONE_2.md`.
+
+Linux is untested. Nothing is approved for production.
+
+## Milestone 3
+
+Started on this Mac. See `docs/MILESTONE_3.md`.
+
+## Milestone 5
+
+Started on this Mac. See `docs/MILESTONE_5.md`.
+
+## Milestone 6
+
+Started on this Mac. See `docs/MILESTONE_6.md`.
+
+Linux is untested. Nothing is approved for production.
 
 ## What this milestone tested
 

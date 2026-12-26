@@ -1,4 +1,4 @@
-use keepstead_runner::{BoxHandle, BoxProfile, Engine, ExecResult, NetworkKind, Reach};
+use vaulte_runner::{BoxHandle, BoxProfile, Engine, ExecResult, NetworkKind, Reach};
 
 struct Lab {
     engine: Engine,
@@ -141,7 +141,7 @@ print(urllib.request.urlopen("http://127.0.0.1:8080/", timeout=2).read().decode(
         .await
         .unwrap();
     assert!(
-        local.succeeded() && local.stdout.contains("keepstead-hello"),
+        local.succeeded() && local.stdout.contains("vaulte-hello"),
         "localhost HTTP failed: {}",
         local.combined()
     );
@@ -173,7 +173,7 @@ print(urllib.request.urlopen("http://{app_ip}:8080/", timeout=2).read().decode()
     lab.engine.remove_container(&peer).await.ok();
     boxed.cleanup().await.ok();
     assert!(
-        from_peer.succeeded() && from_peer.stdout.contains("keepstead-hello"),
+        from_peer.succeeded() && from_peer.stdout.contains("vaulte-hello"),
         "peer HTTP failed: {}",
         from_peer.combined()
     );

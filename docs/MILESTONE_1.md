@@ -2,6 +2,8 @@
 
 One Python app, hardened container, isolated internal network, break tests with controls.
 
+Linux is untested. Nothing is approved for production. The Mac results are development results only.
+
 ## Runtime image
 
 The fixture uses `gcr.io/distroless/python3-debian13:nonroot`.

@@ -1,5 +1,5 @@
 [package]
-name = "keepstead"
+name = "vaulte"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -8,5 +8,6 @@ rust-version.workspace = true
 
 [dependencies]
 clap.workspace = true
-keepstead-runner = { path = "../runner" }
+vaulte-runner = { path = "../runner" }
+vaulte-ai = { path = "../ai" }
 tokio.workspace = true
