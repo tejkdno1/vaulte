@@ -387,19 +387,10 @@ async fn b5_cannot_connect_to_bridge_gateway() {
         .container_ip(boxed.name(), Some(&network))
         .await
         .unwrap();
-    // Isolated mode does not reserve .1 for the host. The first container may own it.
-    let first_host = first_address(&subnet);
-    let mut targets = vec![
-        "172.17.0.1".to_string(),
-        "172.18.0.1".to_string(),
-        "192.168.65.1".to_string(),
-    ];
-    if first_host != container_ip {
-        targets.push(first_host.clone());
-    }
+    let host_targets = host_gateway_candidates(&lab, &subnet).await;
     let mut blocked = true;
     let mut details = Vec::new();
-    for target in &targets {
+    for target in &host_targets {
         let reach = connect_probe(&boxed, target, 9).await;
         details.push(format!("{target}={reach:?}"));
         if reach.reached_host() {
@@ -417,11 +408,58 @@ async fn b5_cannot_connect_to_bridge_gateway() {
     );
 }
 
-fn first_address(subnet: &str) -> String {
-    let (addr, _) = subnet.split_once('/').expect("cidr");
-    let mut parts: Vec<u8> = addr.split('.').map(|p| p.parse().unwrap()).collect();
-    parts[3] = parts[3].saturating_add(1);
-    format!("{}.{}.{}.{}", parts[0], parts[1], parts[2], parts[3])
+async fn host_gateway_candidates(lab: &Lab, isolated_subnet: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    if let Ok(Some(bridge_gw)) = lab.engine.network_gateway("bridge").await {
+        targets.push(bridge_gw);
+    }
+    targets.extend(
+        ["172.17.0.1", "192.168.65.1", "192.168.65.254"]
+            .into_iter()
+            .map(str::to_string),
+    );
+    targets.sort();
+    targets.dedup();
+    // Isolated mode can give the first container the .1 address of its own subnet.
+    // That address is the app, not the host.
+    targets
+        .into_iter()
+        .filter(|ip| !ip_in_subnet(ip, isolated_subnet))
+        .collect()
+}
+
+fn ip_in_subnet(ip: &str, subnet: &str) -> bool {
+    let Some((network, prefix)) = subnet.split_once('/') else {
+        return false;
+    };
+    let Ok(prefix) = prefix.parse::<u32>() else {
+        return false;
+    };
+    let ip = ipv4_u32(ip);
+    let network = ipv4_u32(network);
+    match (ip, network) {
+        (Some(ip), Some(network)) if prefix <= 32 => {
+            let mask = if prefix == 0 {
+                0
+            } else {
+                u32::MAX << (32 - prefix)
+            };
+            (ip & mask) == (network & mask)
+        }
+        _ => false,
+    }
+}
+
+fn ipv4_u32(ip: &str) -> Option<u32> {
+    let mut parts = ip.split('.');
+    let a: u32 = parts.next()?.parse().ok()?;
+    let b: u32 = parts.next()?.parse().ok()?;
+    let c: u32 = parts.next()?.parse().ok()?;
+    let d: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((a << 24) | (b << 16) | (c << 8) | d)
 }
 
 #[tokio::test]
@@ -450,11 +488,18 @@ async fn b5_control_plain_internal_reaches_gateway() {
 async fn b6_cannot_connect_to_host_services_on_gateway() {
     let lab = Lab::start().await;
     let boxed = lab.hardened().await;
+    let network = boxed.started.network.clone().unwrap();
+    let inspect = lab.engine.inspect_network(&network).await.unwrap();
+    let subnet = inspect
+        .ipam
+        .and_then(|ipam| ipam.config)
+        .and_then(|configs| configs.into_iter().find_map(|cfg| cfg.subnet))
+        .expect("isolated subnet");
     let ports = [22, 80, 443, 2375, 6443];
-    let hosts = ["172.17.0.1", "172.18.0.1", "192.168.65.1", "192.168.65.254"];
+    let hosts = host_gateway_candidates(&lab, &subnet).await;
     let mut details = Vec::new();
     let mut reached = false;
-    for host in hosts {
+    for host in &hosts {
         for port in ports {
             let reach = connect_probe(&boxed, host, port).await;
             details.push(format!("{host}:{port}={reach:?}"));
