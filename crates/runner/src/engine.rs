@@ -4,6 +4,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use bollard::Docker;
 use bollard::exec::{CreateExecOptions, StartExecResults};
 use bollard::models::{
     ContainerCreateBody, EndpointSettings, HostConfig, NetworkConnectRequest, NetworkCreateRequest,
@@ -12,13 +13,12 @@ use bollard::models::{
 use bollard::query_parameters::{
     CreateContainerOptionsBuilder, InspectNetworkOptionsBuilder, RemoveContainerOptionsBuilder,
 };
-use bollard::Docker;
 use futures_util::StreamExt;
 use thiserror::Error;
 use tokio::sync::OnceCell;
 
 use crate::profile::{
-    BoxProfile, NetworkKind, HARDENED_CPU_NANOS, HARDENED_MEMORY_BYTES, HARDENED_PIDS, RUNTIME_UID,
+    BoxProfile, HARDENED_CPU_NANOS, HARDENED_MEMORY_BYTES, HARDENED_PIDS, NetworkKind, RUNTIME_UID,
 };
 
 static NAME_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -159,8 +159,12 @@ impl Engine {
 
     pub async fn start_box(&self, profile: BoxProfile) -> Result<BoxHandle, EngineError> {
         let network = match profile.network {
-            NetworkKind::IsolatedInternal => Some(self.create_network(NetworkKind::IsolatedInternal).await?),
-            NetworkKind::PlainInternal => Some(self.create_network(NetworkKind::PlainInternal).await?),
+            NetworkKind::IsolatedInternal => {
+                Some(self.create_network(NetworkKind::IsolatedInternal).await?)
+            }
+            NetworkKind::PlainInternal => {
+                Some(self.create_network(NetworkKind::PlainInternal).await?)
+            }
             NetworkKind::Bridge => None,
         };
         let container = unique_name("vaulte-box");
@@ -220,10 +224,7 @@ impl Engine {
                 internal: Some(internal),
                 enable_ipv6: Some(false),
                 options: Some(options),
-                labels: Some(HashMap::from([(
-                    "vaulte.milestone".into(),
-                    "1".into(),
-                )])),
+                labels: Some(HashMap::from([("vaulte.milestone".into(), "1".into())])),
                 ..Default::default()
             })
             .await?;
@@ -381,14 +382,15 @@ impl Engine {
             ])
             .output();
         let _ = Command::new("docker").args(["rm", "-f", &name]).output();
-        let copied = copied.map_err(|err| EngineError::Message(format!("docker cp failed: {err}")))?;
+        let copied =
+            copied.map_err(|err| EngineError::Message(format!("docker cp failed: {err}")))?;
         if !copied.status.success() {
             return Err(EngineError::Message(
                 "image has no CA bundle to combine with the test CA".into(),
             ));
         }
-        let text = std::fs::read_to_string(&dest)
-            .map_err(|err| EngineError::Message(err.to_string()))?;
+        let text =
+            std::fs::read_to_string(&dest).map_err(|err| EngineError::Message(err.to_string()))?;
         let _ = std::fs::remove_file(&dest);
         Ok(text)
     }
@@ -430,13 +432,7 @@ impl Engine {
                 .into_iter()
                 .flatten()
                 .flatten()
-                .any(|entry| {
-                    entry
-                        .path()
-                        .extension()
-                        .and_then(|ext| ext.to_str())
-                        == Some("py")
-                });
+                .any(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("py"));
         if !has_python {
             return Err(EngineError::Message(
                 "simple Python apps need a .py file in the app folder".into(),
@@ -489,7 +485,11 @@ impl Engine {
         Ok(self.docker.inspect_network(name, Some(options)).await?)
     }
 
-    pub async fn container_ip(&self, name: &str, network: Option<&str>) -> Result<String, EngineError> {
+    pub async fn container_ip(
+        &self,
+        name: &str,
+        network: Option<&str>,
+    ) -> Result<String, EngineError> {
         let inspect = self.inspect_container(name).await?;
         let networks = inspect
             .network_settings
@@ -543,9 +543,16 @@ impl Engine {
     }
 
     pub async fn python_bin(&self, container: &str) -> Result<String, EngineError> {
-        for candidate in ["/usr/bin/python3.13", "/usr/local/bin/python3", "/usr/bin/python3"] {
+        for candidate in [
+            "/usr/bin/python3.13",
+            "/usr/local/bin/python3",
+            "/usr/bin/python3",
+        ] {
             let result = self
-                .exec(container, &[candidate.to_string(), "-c".into(), "print(1)".into()])
+                .exec(
+                    container,
+                    &[candidate.to_string(), "-c".into(), "print(1)".into()],
+                )
                 .await?;
             if result.succeeded() {
                 return Ok(candidate.to_string());
@@ -740,13 +747,13 @@ impl Engine {
             publish_all_ports: Some(false),
             binds: Some(vec![
                 format!("{}:/certs:ro", tls.display()),
-                format!("{}:/etc/caddy/Caddyfile:ro", tls.join("Caddyfile").display()),
+                format!(
+                    "{}:/etc/caddy/Caddyfile:ro",
+                    tls.join("Caddyfile").display()
+                ),
             ]),
             tmpfs: Some(HashMap::from([
-                (
-                    "/tmp".into(),
-                    "rw,noexec,nosuid,nodev,size=16777216".into(),
-                ),
+                ("/tmp".into(), "rw,noexec,nosuid,nodev,size=16777216".into()),
                 (
                     "/config".into(),
                     "rw,noexec,nosuid,nodev,size=16777216".into(),
@@ -789,10 +796,7 @@ impl Engine {
     pub async fn published_host_ips(&self, name: &str) -> Result<Vec<String>, EngineError> {
         let inspect = self.inspect_container(name).await?;
         let mut ips = Vec::new();
-        if let Some(bindings) = inspect
-            .host_config
-            .and_then(|config| config.port_bindings)
-        {
+        if let Some(bindings) = inspect.host_config.and_then(|config| config.port_bindings) {
             for binds in bindings.values().flatten() {
                 for bind in binds {
                     if let Some(ip) = bind.host_ip.clone() {
@@ -818,7 +822,11 @@ impl Engine {
         Ok(images.clone())
     }
 
-    pub async fn start_dns_fixture(&self, image: &str, network: &str) -> Result<String, EngineError> {
+    pub async fn start_dns_fixture(
+        &self,
+        image: &str,
+        network: &str,
+    ) -> Result<String, EngineError> {
         let name = unique_name("vaulte-dns");
         let host_config = HostConfig {
             network_mode: Some(network.to_string()),
@@ -962,7 +970,9 @@ if not ready:
     }
 
     pub async fn cleanup(self) -> Result<(), EngineError> {
-        self.engine.remove_container(&self.started.container).await?;
+        self.engine
+            .remove_container(&self.started.container)
+            .await?;
         if let Some(network) = &self.started.network {
             self.engine.remove_network(network).await?;
         }

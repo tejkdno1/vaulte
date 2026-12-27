@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::{docker_output, image_present, CheckError, CheckInput, Finding, Severity};
+use crate::{CheckError, CheckInput, Finding, Severity, docker_output, image_present};
 
 pub fn scan(input: &CheckInput) -> Result<Vec<Finding>, CheckError> {
     if !image_present(&input.semgrep_image) {
@@ -10,7 +10,9 @@ pub fn scan(input: &CheckInput) -> Result<Vec<Finding>, CheckError> {
     }
     let rules = input.workspace.join("crates/checks/rules");
     if !rules.is_dir() {
-        return Err(CheckError::Message("Semgrep rules folder is missing".into()));
+        return Err(CheckError::Message(
+            "Semgrep rules folder is missing".into(),
+        ));
     }
     let output = docker_output(&[
         "run",
@@ -44,9 +46,7 @@ pub fn scan(input: &CheckInput) -> Result<Vec<Finding>, CheckError> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let value: Value = serde_json::from_str(stdout.trim()).map_err(|err| {
-        CheckError::Message(format!(
-            "Semgrep did not return JSON ({err}): {stderr}"
-        ))
+        CheckError::Message(format!("Semgrep did not return JSON ({err}): {stderr}"))
     })?;
     if let Some(errors) = value.get("errors").and_then(|item| item.as_array()) {
         if !errors.is_empty() {

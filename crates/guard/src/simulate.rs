@@ -4,14 +4,15 @@ use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, IsCa, Issuer, KeyPair,
     KeyUsagePurpose,
 };
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::ServerConfig;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsAcceptor;
 
 pub const LOCAL_DNS_IP: [u8; 4] = [192, 0, 2, 1];
-pub const SIMULATION_BODY: &str = "vaulte test answer: local simulation, not the real destination\n";
+pub const SIMULATION_BODY: &str =
+    "vaulte test answer: local simulation, not the real destination\n";
 pub const SIMULATION_LIMITS: &str = "This local answer cannot simulate the real certificate, status, body, availability, or side effects of the destination.";
 
 pub struct TestCa {
@@ -49,7 +50,8 @@ impl TestCa {
     }
 
     fn server_config(&self, host: &str) -> Result<Arc<ServerConfig>, String> {
-        let mut params = CertificateParams::new(vec![host.to_string()]).map_err(|err| err.to_string())?;
+        let mut params =
+            CertificateParams::new(vec![host.to_string()]).map_err(|err| err.to_string())?;
         let mut dn = DistinguishedName::new();
         dn.push(DnType::CommonName, host);
         params.distinguished_name = dn;
@@ -60,7 +62,9 @@ impl TestCa {
         ];
         let key = KeyPair::generate().map_err(|err| err.to_string())?;
         let issuer = Issuer::new(self.issuer_params.clone(), &self.issuer_key);
-        let cert = params.signed_by(&key, &issuer).map_err(|err| err.to_string())?;
+        let cert = params
+            .signed_by(&key, &issuer)
+            .map_err(|err| err.to_string())?;
         let certs = vec![CertificateDer::from(cert.der().to_vec())];
         let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
         let config = ServerConfig::builder()
@@ -75,18 +79,14 @@ pub async fn answer_http(client: &mut TcpStream) -> std::io::Result<()> {
     write_local_response(client).await
 }
 
-pub async fn answer_https(
-    client: TcpStream,
-    ca: &TestCa,
-    host: &str,
-) -> std::io::Result<()> {
+pub async fn answer_https(client: TcpStream, ca: &TestCa, host: &str) -> std::io::Result<()> {
     let mut client = client;
     client
         .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         .await?;
-    let config = ca.server_config(host).map_err(|err| {
-        std::io::Error::new(std::io::ErrorKind::Other, err)
-    })?;
+    let config = ca
+        .server_config(host)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
     let acceptor = TlsAcceptor::from(config);
     let mut tls = acceptor.accept(client).await?;
     let mut buf = vec![0u8; 8192];

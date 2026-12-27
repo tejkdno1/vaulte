@@ -3,18 +3,20 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use vaulte::run_tui;
 use vaulte_ai::{
-    accept_proposal, build_copy, config_from_env, load_proposal, preview_text, provider_from_env,
-    run_agent, show_proposal, work_dir, AgentMode, AgentRequest,
+    AgentMode, AgentRequest, accept_proposal, build_copy, config_from_env, load_proposal,
+    preview_text, provider_from_env, run_agent, show_proposal, work_dir,
 };
 use vaulte_runner::{
-    add_override, approve_keep_rules, approve_learned, backup_app, backup_dest, backup_key_path,
-    ca_cert_path, check_summary, cleanup_all_stale_runtime_secrets, confirm, default_state_dir,
-    deploy, docker_handshake_check, gate_allows, load_approved, load_running, load_test,
-    prepare_wireguard, review_text, rollback, run_check_for_test, run_test, run_test_app,
-    snapshot_matches_live, state_dir_for_app, stop_running, Engine, HTTPS_HOST_PORT,
-    delete_secret, export_identity, identity_path, list_secrets, restore_app,
-    restore_live, set_secret, wipe_runtime_secrets,
+    Engine, HTTPS_HOST_PORT, MemoryStore, add_override, approve_keep_rules, approve_learned,
+    backup_app, backup_dest, backup_key_path, ca_cert_path, check_summary,
+    cleanup_all_stale_runtime_secrets, clear_stale_running, confirm, default_state_dir,
+    delete_secret, deploy, docker_handshake_check, drop_running_record, export_identity,
+    gate_allows, identity_path, list_secrets, live_running, load_test, prepare_wireguard,
+    restore_app, restore_live, review_text, rollback, run_check_for_test, run_test, run_test_app,
+    set_secret, snapshot_matches_live, state_dir_for_app, status_text, stop_running,
+    wipe_runtime_secrets,
 };
 
 #[derive(Parser)]
@@ -23,7 +25,7 @@ struct Cli {
     #[arg(long, global = true)]
     state_dir: Option<PathBuf>,
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand)]
@@ -71,6 +73,8 @@ enum Commands {
     Status,
     /// Stop the development deploy started by this CLI.
     Stop,
+    /// Speak MCP on stdin/stdout so Cursor or Claude Code can connect.
+    Mcp,
     /// Ask the helper questions and propose a diff on a copy. Does not deploy.
     Ask {
         #[arg(long)]
@@ -181,6 +185,41 @@ enum Commands {
         #[arg(long)]
         app: PathBuf,
     },
+    /// Show Vaulte memory for one box. Boxes cannot read this.
+    Memory,
+    /// Set what one box is for. Owner only.
+    MemoryPurpose {
+        #[arg(long)]
+        text: String,
+    },
+    /// Copy encrypted memory. The keys are not copied.
+    MemoryBackup {
+        #[arg(long)]
+        dest: PathBuf,
+    },
+    /// Check a memory backup in place. Live memory is left untouched.
+    MemoryRestoreCheck {
+        #[arg(long)]
+        source: PathBuf,
+    },
+    /// Apply a memory backup. Needs --confirm. Writes a new generation.
+    MemoryRestore {
+        #[arg(long)]
+        source: PathBuf,
+        #[arg(long, default_value_t = false)]
+        confirm: bool,
+    },
+    /// Record a one-way link. Does not open a path. Needs --confirm.
+    MemoryLink {
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        port: u16,
+        #[arg(long, default_value_t = false)]
+        confirm: bool,
+    },
 }
 
 #[tokio::main]
@@ -196,21 +235,21 @@ fn resolve_state_dir(cli: &Cli) -> Result<PathBuf, Box<dyn std::error::Error>> {
         return Ok(state_dir.clone());
     }
     let app_for_state = match &cli.command {
-        Commands::Test {
-            app: Some(app), ..
-        }
-        | Commands::SecretSet { app, .. }
-        | Commands::SecretList { app }
-        | Commands::SecretDelete { app, .. }
-        | Commands::SecretExportIdentity { app, .. }
-        | Commands::SecretIdentityPath { app }
-        | Commands::Backup { app, .. }
-        | Commands::Restore { app, .. }
-        | Commands::RestoreLive { app, .. }
-        | Commands::BackupPaths { app, .. }
-        | Commands::HttpsCaPath { app }
-        | Commands::WgPrepare { app }
-        | Commands::WgDockerCheck { app } => Some(app),
+        Some(
+            Commands::Test { app: Some(app), .. }
+            | Commands::SecretSet { app, .. }
+            | Commands::SecretList { app }
+            | Commands::SecretDelete { app, .. }
+            | Commands::SecretExportIdentity { app, .. }
+            | Commands::SecretIdentityPath { app }
+            | Commands::Backup { app, .. }
+            | Commands::Restore { app, .. }
+            | Commands::RestoreLive { app, .. }
+            | Commands::BackupPaths { app, .. }
+            | Commands::HttpsCaPath { app }
+            | Commands::WgPrepare { app }
+            | Commands::WgDockerCheck { app },
+        ) => Some(app),
         _ => None,
     };
     if let Some(app) = app_for_state {
@@ -241,7 +280,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     cleanup_all_stale_runtime_secrets(&Engine::workspace_root());
     let state_dir = resolve_state_dir(&cli)?;
     vaulte_runner::cleanup_stale_runtime_secrets(&state_dir);
-    match cli.command {
+    clear_stale_running(&state_dir);
+    let Some(command) = cli.command else {
+        run_tui(state_dir).map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
+        return Ok(());
+    };
+    match command {
         Commands::Check => {
             let test = load_test(&state_dir)?;
             let _report = run_check_for_test(&state_dir, &test, None, None)?;
@@ -338,28 +382,61 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             print_https_url(&state_dir, running.front_port);
         }
         Commands::Status => {
-            if let Ok(approved) = load_approved(&state_dir) {
-                println!("Approved: {}", approved.digest);
-                println!("Rules: {}", approved.allow.join(", "));
-            } else {
-                println!("Approved: none");
-            }
-            if let Ok(running) = load_running(&state_dir) {
-                println!("Running: {}", running.digest);
-                print_https_url(&state_dir, running.front_port);
-            } else {
-                println!("Running: none");
-            }
-            print!("{}", check_summary(&state_dir));
-            println!("Linux is untested. Nothing is approved for production.");
+            print!("{}", status_text(&state_dir));
+        }
+        Commands::Mcp => {
+            vaulte::mcp::run_stdio(state_dir)
+                .map_err(|err| -> Box<dyn std::error::Error> { err.into() })?;
+        }
+        Commands::Memory => {
+            let store = MemoryStore::for_box(&state_dir)?;
+            let name = state_dir
+                .file_name()
+                .and_then(|item| item.to_str())
+                .unwrap_or("box");
+            print!("{}", store.show_box(name)?);
+        }
+        Commands::MemoryPurpose { text } => {
+            let store = MemoryStore::for_box(&state_dir)?;
+            let name = state_dir
+                .file_name()
+                .and_then(|item| item.to_str())
+                .unwrap_or("box");
+            store.set_purpose(name, &text)?;
+            println!("Recorded purpose for {name}");
+        }
+        Commands::MemoryBackup { dest } => {
+            MemoryStore::for_box(&state_dir)?.backup_to(&dest)?;
+            println!("Copied encrypted memory to {}", dest.display());
+            println!("The memory keys were not copied.");
+        }
+        Commands::MemoryRestoreCheck { source } => {
+            let generation = MemoryStore::for_box(&state_dir)?.verify_side_copy(&source)?;
+            println!("Backup generation {generation} checked. Live memory was left untouched.");
+        }
+        Commands::MemoryRestore { source, confirm } => {
+            MemoryStore::for_box(&state_dir)?.restore_from(&source, confirm)?;
+            println!("Restored memory as a new generation.");
+        }
+        Commands::MemoryLink {
+            from,
+            to,
+            port,
+            confirm,
+        } => {
+            MemoryStore::for_box(&state_dir)?.approve_link(&from, &to, port, confirm)?;
+            println!("Recorded link {from} -> {to}:{port}");
+            println!("No path between boxes is open.");
         }
         Commands::Stop => {
             let engine = Engine::connect()?;
-            if let Ok(running) = load_running(&state_dir) {
+            if let Some(running) = live_running(&state_dir) {
                 stop_running(&engine, &running).await;
+                drop_running_record(&state_dir);
                 wipe_runtime_secrets(&state_dir);
                 println!("Stopped {}", running.app);
             } else {
+                clear_stale_running(&state_dir);
                 wipe_runtime_secrets(&state_dir);
                 println!("Nothing running.");
             }
@@ -402,7 +479,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let snapshot = backup_app(&state_dir, dest.as_deref())?;
             println!("Backup finished.");
             println!("Snapshot: {snapshot}");
-            println!("Destination: {}", backup_dest(&state_dir, dest.as_deref()).display());
+            println!(
+                "Destination: {}",
+                backup_dest(&state_dir, dest.as_deref()).display()
+            );
             println!("A local folder on this Mac is for testing only.");
             println!("This local folder is not append-only storage.");
             println!("Keep the restic password and the age identity off this Mac.");
@@ -413,9 +493,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("Restored into {}", out.display());
             println!("Live data was left untouched.");
             if matches {
-                println!("Restored files match a fresh consistent copy of the current app data and encrypted secrets.");
+                println!(
+                    "Restored files match a fresh consistent copy of the current app data and encrypted secrets."
+                );
             } else {
-                println!("Restored files were verified, and they differ from the current live copy.");
+                println!(
+                    "Restored files were verified, and they differ from the current live copy."
+                );
             }
         }
         Commands::RestoreLive { dest, confirm, .. } => {
@@ -427,7 +511,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "Backup destination: {}",
                 backup_dest(&state_dir, dest.as_deref()).display()
             );
-            println!("Restic password file: {}", backup_key_path(&state_dir).display());
+            println!(
+                "Restic password file: {}",
+                backup_key_path(&state_dir).display()
+            );
             println!("Age identity: {}", identity_path(&state_dir).display());
             println!("Passwords and keys are not printed.");
             println!("A local folder on this Mac is for testing only.");

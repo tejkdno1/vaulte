@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::engine::{Engine, EngineError};
 use crate::guarded::{BoxStartOptions, GuardConfig};
 use crate::https::{
-    ca_cert_path, caddy_listen_port, ensure_local_cert, write_caddyfile, HTTPS_HOST_PORT,
+    HTTPS_HOST_PORT, ca_cert_path, caddy_listen_port, ensure_local_cert, write_caddyfile,
 };
 
 pub const TEST_KEY: &str = "vaulte-test-key-not-for-production";
@@ -241,10 +241,7 @@ pub fn review_text(state_dir: &Path) -> Result<String, EngineError> {
         }
         Some(approved) => {
             out.push_str("Code changed: yes\n");
-            out.push_str(&format!(
-                "Last approved image: {}\n",
-                approved.digest
-            ));
+            out.push_str(&format!("Last approved image: {}\n", approved.digest));
             out.push_str("This new test is not approved yet.\n");
         }
         None => {
@@ -349,6 +346,12 @@ fn save_approval(
         ..approved
     };
     write_json(&state_dir.join("approved.json"), &approved)?;
+    crate::memory::record_box_approval(
+        state_dir,
+        &approved.digest,
+        &approved.allow,
+        &approved.rule_hash,
+    )?;
     Ok(approved)
 }
 
@@ -435,13 +438,7 @@ async fn deploy_approved_inner(
         if recover {
             if let Ok(previous) = read_json::<Approved>(&state_dir.join("previous-approved.json")) {
                 let _ = write_json(&state_dir.join("approved.json"), &previous);
-                let _ = Box::pin(deploy_approved_inner(
-                    engine,
-                    state_dir,
-                    &previous,
-                    false,
-                ))
-                .await;
+                let _ = Box::pin(deploy_approved_inner(engine, state_dir, &previous, false)).await;
             }
         }
         return Err(EngineError::Message(format!(
@@ -601,14 +598,13 @@ fn rule_hash(approved: &Approved) -> String {
 }
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), EngineError> {
-    let text = serde_json::to_string_pretty(value)
-        .map_err(|err| EngineError::Message(err.to_string()))?;
+    let text =
+        serde_json::to_string_pretty(value).map_err(|err| EngineError::Message(err.to_string()))?;
     fs::write(path, text).map_err(|err| EngineError::Message(err.to_string()))
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, EngineError> {
-    let text = fs::read_to_string(path).map_err(|err| {
-        EngineError::Message(format!("missing {}: {err}", path.display()))
-    })?;
+    let text = fs::read_to_string(path)
+        .map_err(|err| EngineError::Message(format!("missing {}: {err}", path.display())))?;
     serde_json::from_str(&text).map_err(|err| EngineError::Message(err.to_string()))
 }

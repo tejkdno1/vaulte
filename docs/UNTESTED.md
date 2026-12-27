@@ -10,6 +10,7 @@ This pass ran the Mac suite one group at a time: `cargo check`, unit tests, mile
 
 - `cargo check --workspace`
 - Unit tests: `vaulte-checks` 17, `vaulte-guard` 2, `vaulte-runner --lib` 13, `vaulte-ai` 10
+- Live Cursor MCP attach to `vaulte mcp`: list boxes, status, review, traffic, list files, read `app.py`, write and read a temporary file, then remove that file. `.env` stayed hidden.
 - Milestone 1 Docker break tests: 26 passed
 - Milestone 2 Docker break tests: 20 passed
 - Milestone 3 Docker break tests: 18 passed, including rollback after a later code fix
@@ -60,3 +61,7 @@ Milestone 1 to 5 Docker break tests were run on this Mac in this pass. A Mac pas
 - Append-only backup storage
 - A real reboot or crash recovery, beyond leftover `run-secrets` cleanup on stop and CLI start
 - Milestone 8
+- Live Claude Code attached to `vaulte mcp`. Cursor did attach and call the Vaulte tools on this Mac.
+- A container break test that tries to mount `.vaulte/memory` from inside a box. Host path checks ran.
+- A live app-to-app link path. This step stores link records only.
+- Cross-box AI questions.

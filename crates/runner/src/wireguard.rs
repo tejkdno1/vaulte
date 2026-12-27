@@ -7,8 +7,7 @@ use std::time::Duration;
 use crate::engine::EngineError;
 use crate::secrets::state_key;
 
-pub const WG_IMAGE: &str =
-    "lscr.io/linuxserver/wireguard@sha256:86067540fddbd991baa16ddb21ece0f51af2fad829ab2221c443d3e6b243bff3";
+pub const WG_IMAGE: &str = "lscr.io/linuxserver/wireguard@sha256:86067540fddbd991baa16ddb21ece0f51af2fad829ab2221c443d3e6b243bff3";
 
 pub fn wg_dir(state_dir: &Path) -> PathBuf {
     vaulte_support_dir()
@@ -62,12 +61,7 @@ pub struct WireGuardPublic {
     pub client_public: String,
 }
 
-fn run_handshake(
-    dir: &Path,
-    net: &str,
-    server: &str,
-    client: &str,
-) -> Result<String, EngineError> {
+fn run_handshake(dir: &Path, net: &str, server: &str, client: &str) -> Result<String, EngineError> {
     docker(&["network", "create", net])?;
     docker(&[
         "run",
@@ -123,7 +117,8 @@ fn run_handshake(
             .trim(),
     );
     let client_conf_path = dir.join("client.live.conf");
-    fs::write(&client_conf_path, endpoint_conf).map_err(|err| EngineError::Message(err.to_string()))?;
+    fs::write(&client_conf_path, endpoint_conf)
+        .map_err(|err| EngineError::Message(err.to_string()))?;
     set_mode(&client_conf_path, 0o600)?;
     docker(&[
         "cp",
@@ -168,8 +163,10 @@ fn write_docker_configs(
     server_pub: &str,
     client_pub: &str,
 ) -> Result<(), EngineError> {
-    let server_key = fs::read_to_string(server_priv).map_err(|err| EngineError::Message(err.to_string()))?;
-    let client_key = fs::read_to_string(client_priv).map_err(|err| EngineError::Message(err.to_string()))?;
+    let server_key =
+        fs::read_to_string(server_priv).map_err(|err| EngineError::Message(err.to_string()))?;
+    let client_key =
+        fs::read_to_string(client_priv).map_err(|err| EngineError::Message(err.to_string()))?;
     let server_conf = format!(
         "[Interface]\nPrivateKey = {}\nListenPort = 51820\n[Peer]\nPublicKey = {client_pub}\nAllowedIPs = 10.87.0.2/32\n",
         server_key.trim()
@@ -284,7 +281,9 @@ fn docker(args: &[&str]) -> Result<(), EngineError> {
 }
 
 fn cleanup_wg_docker(net: &str, server: &str, client: &str) {
-    let _ = Command::new("docker").args(["rm", "-f", server, client]).output();
+    let _ = Command::new("docker")
+        .args(["rm", "-f", server, client])
+        .output();
     let _ = Command::new("docker").args(["network", "rm", net]).output();
 }
 

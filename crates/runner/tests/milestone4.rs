@@ -3,8 +3,8 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_runner::{
-    approve_keep_rules, approve_learned, ca_cert_path, caddy_listen_port, confirm, deploy,
-    load_running, review_text, rollback, run_test_app, stop_running, Engine, HTTPS_HOST_PORT,
+    Engine, HTTPS_HOST_PORT, approve_keep_rules, approve_learned, ca_cert_path, caddy_listen_port,
+    confirm, deploy, load_running, review_text, rollback, run_test_app, stop_running,
 };
 
 fn todo_dir(version: &str) -> PathBuf {
@@ -108,7 +108,9 @@ async fn cli_can_test_the_todo_folder() {
     let test = run_test_app(&engine, &dir, &todo_dir("v0")).await.unwrap();
     assert!(test.fake_data && test.used_test_key && test.mode == "record");
     assert!(
-        test.destinations.iter().any(|dest| dest == "example.com:443"),
+        test.destinations
+            .iter()
+            .any(|dest| dest == "example.com:443"),
         "todo test hid the outside destination: {:?}",
         test.destinations
     );
@@ -121,7 +123,10 @@ async fn p1_localhost_front_opens_the_boxed_app() {
     deploy_todo(&engine, &dir, "v0").await;
     let page = http_get(&dir, "/");
     cleanup(&engine, &dir).await;
-    assert!(page.contains("Todo"), "HTTPS door did not return the app: {page}");
+    assert!(
+        page.contains("Todo"),
+        "HTTPS door did not return the app: {page}"
+    );
     assert!(
         page.contains("Buy oat milk"),
         "HTTPS door did not return fake todo data: {page}"
@@ -265,7 +270,9 @@ async fn bad_update_can_keep_previous_rules() {
     deploy_todo(&engine, &dir, "v4").await;
     let v5 = run_test_app(&engine, &dir, &todo_dir("v5")).await.unwrap();
     assert!(
-        v5.destinations.iter().any(|dest| dest.starts_with("example.org")),
+        v5.destinations
+            .iter()
+            .any(|dest| dest.starts_with("example.org")),
         "bad update destination was hidden: {:?}",
         v5.destinations
     );
@@ -281,7 +288,10 @@ async fn bad_update_can_keep_previous_rules() {
     );
     let approved = approve_keep_rules(&dir, &v5.digest).unwrap();
     assert!(
-        approved.allow.iter().all(|dest| !dest.starts_with("example.org")),
+        approved
+            .allow
+            .iter()
+            .all(|dest| !dest.starts_with("example.org")),
         "keep-rules approved the unknown address: {:?}",
         approved.allow
     );

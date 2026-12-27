@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_runner::{
-    approve_learned, deploy, load_running, review_text, rollback, run_test, stop_running, Engine,
-    GuardConfig, TEST_KEY,
+    Engine, GuardConfig, TEST_KEY, approve_learned, deploy, load_running, review_text, rollback,
+    run_test, stop_running,
 };
 
 fn state_dir() -> PathBuf {
@@ -39,7 +39,10 @@ async fn review_lists_new_destinations_first_and_does_not_hide_them() {
     let new_at = text.find("New outside destinations:").unwrap();
     let approved_at = text.find("Already approved destinations:").unwrap();
     assert!(new_at < approved_at);
-    assert!(text.contains("example.com:80"), "summary hid a destination: {text}");
+    assert!(
+        text.contains("example.com:80"),
+        "summary hid a destination: {text}"
+    );
     assert!(text.contains("Nothing learned is allowed until you approve it."));
     assert!(text.contains("Code changed: yes"));
     assert!(text.contains("cannot simulate the real certificate"));
@@ -164,7 +167,8 @@ async fn a4_missing_digest_deploy_fails_and_old_keeps_running() {
     approve_learned(&dir, &v1.digest).unwrap();
     let first = deploy(&engine, &dir).await.unwrap();
     let mut approved = vaulte_runner::load_approved(&dir).unwrap();
-    approved.digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000".into();
+    approved.digest =
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000".into();
     std::fs::write(
         dir.join("approved.json"),
         serde_json::to_string_pretty(&approved).unwrap(),

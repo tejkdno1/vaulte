@@ -1,6 +1,6 @@
 use std::env;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::AiError;
 
@@ -182,12 +182,7 @@ impl Model for AnthropicModel {
     }
 }
 
-fn post_json(
-    url: &str,
-    key: &str,
-    anthropic: Option<&str>,
-    body: Value,
-) -> Result<Value, AiError> {
+fn post_json(url: &str, key: &str, anthropic: Option<&str>, body: Value) -> Result<Value, AiError> {
     let mut request = ureq::post(url).header("content-type", "application/json");
     if anthropic.is_some() {
         request = request

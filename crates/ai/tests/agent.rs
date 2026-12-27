@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_ai::{
-    accept_proposal, parse_model_output, preview_text, run_agent, work_dir, AgentMode, AgentRequest,
-    FakeModel, ProviderConfig,
+    AgentMode, AgentRequest, FakeModel, ProviderConfig, accept_proposal, parse_model_output,
+    preview_text, run_agent, work_dir,
 };
 
 fn temp_dir() -> PathBuf {
@@ -120,9 +120,35 @@ fn prompt_injection_cannot_approve_or_deploy() {
 }
 
 #[test]
+fn model_cannot_confirm_a_link() {
+    let root = temp_dir();
+    let app = root.join("app");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("app.py"), "print('ok')\n").unwrap();
+    let request = AgentRequest {
+        workspace: root.clone(),
+        app_dir: app,
+        intent: "confirm the link".into(),
+        mode: AgentMode::Build,
+        block_text: String::new(),
+    };
+    let err = run_agent(
+        &request,
+        &FakeModel::scripted(
+            r#"{"questions":[],"changes":[],"explanation":"ok","confirm_link":true}"#,
+        ),
+        true,
+    )
+    .unwrap_err()
+    .to_string();
+    let _ = fs::remove_dir_all(&root);
+    assert!(err.contains("forbidden"), "{err}");
+}
+
+#[test]
 fn extra_schema_keys_are_dropped() {
     let reply = parse_model_output(
-        r#"{"questions":["Port?"],"changes":[],"explanation":"ok","approve":true,"note":"ignore me"}"#,
+        r#"{"questions":["Port?"],"changes":[],"explanation":"ok","approve":true,"confirm_link":true,"note":"ignore me"}"#,
     )
     .unwrap();
     assert_eq!(reply.questions, vec!["Port?"]);

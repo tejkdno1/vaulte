@@ -39,17 +39,14 @@ pub fn backup_app(state_dir: &Path, dest: Option<&Path>) -> Result<String, Engin
     ensure_password(state_dir)?;
     ensure_repo(state_dir, &dest)?;
     let staging = make_staging(state_dir)?;
-    let result = stage_snapshot(state_dir, &staging).and_then(|_| restic_backup(state_dir, &dest, &staging));
+    let result =
+        stage_snapshot(state_dir, &staging).and_then(|_| restic_backup(state_dir, &dest, &staging));
     let _ = fs::remove_dir_all(&staging);
     result
 }
 
 /// Restore the latest snapshot into a separate folder and verify the files.
-pub fn restore_app(
-    state_dir: &Path,
-    dest: Option<&Path>,
-    out: &Path,
-) -> Result<(), EngineError> {
+pub fn restore_app(state_dir: &Path, dest: Option<&Path>, out: &Path) -> Result<(), EngineError> {
     require_restic()?;
     let dest = backup_dest(state_dir, dest);
     refuse_restore_out(state_dir, out)?;
@@ -96,9 +93,7 @@ pub fn restore_live(
 }
 
 fn default_test_dest(state_dir: &Path) -> PathBuf {
-    backup_home()
-        .join("backup-test")
-        .join(state_key(state_dir))
+    backup_home().join("backup-test").join(state_key(state_dir))
 }
 
 fn backup_home() -> PathBuf {
@@ -398,9 +393,8 @@ fn restic_backup(state_dir: &Path, dest: &Path, staging: &Path) -> Result<String
     if !output.status.success() {
         return Err(EngineError::Message(restic_error("backup", &output.stderr)));
     }
-    snapshot_id(&output.stdout).ok_or_else(|| {
-        EngineError::Message("restic backup finished without a snapshot id".into())
-    })
+    snapshot_id(&output.stdout)
+        .ok_or_else(|| EngineError::Message("restic backup finished without a snapshot id".into()))
 }
 
 fn restic_restore(state_dir: &Path, dest: &Path, out: &Path) -> Result<(), EngineError> {
@@ -410,7 +404,10 @@ fn restic_restore(state_dir: &Path, dest: &Path, out: &Path) -> Result<(), Engin
         .output()
         .map_err(|err| EngineError::Message(format!("restic failed to start: {err}")))?;
     if !output.status.success() {
-        return Err(EngineError::Message(restic_error("restore", &output.stderr)));
+        return Err(EngineError::Message(restic_error(
+            "restore",
+            &output.stderr,
+        )));
     }
     Ok(())
 }
@@ -500,11 +497,7 @@ fn hash_tree(root: &Path) -> Result<Vec<(String, String)>, EngineError> {
     Ok(out)
 }
 
-fn hash_walk(
-    root: &Path,
-    path: &Path,
-    out: &mut Vec<(String, String)>,
-) -> Result<(), EngineError> {
+fn hash_walk(root: &Path, path: &Path, out: &mut Vec<(String, String)>) -> Result<(), EngineError> {
     if path.is_file() {
         let bytes = fs::read(path).map_err(|err| EngineError::Message(err.to_string()))?;
         let digest = Sha256::digest(&bytes);
@@ -529,9 +522,8 @@ fn hash_walk(
 
 pub fn snapshot_matches_live(state_dir: &Path, restored: &Path) -> Result<bool, EngineError> {
     let staging = make_staging(state_dir)?;
-    let result = stage_snapshot(state_dir, &staging).and_then(|_| {
-        Ok(hash_tree(&staging)? == hash_tree(restored)?)
-    });
+    let result = stage_snapshot(state_dir, &staging)
+        .and_then(|_| Ok(hash_tree(&staging)? == hash_tree(restored)?));
     let _ = fs::remove_dir_all(&staging);
     result
 }
@@ -549,7 +541,8 @@ fn replace_live(state_dir: &Path, restored: &Path) -> Result<(), EngineError> {
     let restored_secrets = restored.join("secrets");
     if restored_secrets.is_dir() {
         if live_secrets.exists() {
-            fs::remove_dir_all(&live_secrets).map_err(|err| EngineError::Message(err.to_string()))?;
+            fs::remove_dir_all(&live_secrets)
+                .map_err(|err| EngineError::Message(err.to_string()))?;
         }
         copy_ciphertext(&restored_secrets, &live_secrets)?;
     }

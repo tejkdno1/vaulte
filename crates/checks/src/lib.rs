@@ -28,8 +28,7 @@ pub fn resolve_app_dir(app_dir: &Path) -> PathBuf {
 
 pub const TRIVY_IMAGE: &str =
     "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36";
-pub const SEMGREP_IMAGE: &str =
-    "semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402";
+pub const SEMGREP_IMAGE: &str = "semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402";
 pub const CACHE_MAX_AGE_SECS: u64 = 24 * 60 * 60;
 
 #[derive(Debug, Error)]

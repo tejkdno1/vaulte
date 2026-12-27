@@ -6,8 +6,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::dns::resolve_public_ipv4;
 use crate::eventlog::EventLog;
-use crate::policy::{normalize_host, Policy};
-use crate::simulate::{answer_http, answer_https, TestCa};
+use crate::policy::{Policy, normalize_host};
+use crate::simulate::{TestCa, answer_http, answer_https};
 
 pub async fn serve_http(
     bind: SocketAddr,
@@ -242,7 +242,10 @@ fn split_host_port(value: &str, default_port: u16) -> (String, u16) {
     let value = value.trim();
     if let Some((host, port)) = value.rsplit_once(':') {
         if let Ok(port) = port.parse::<u16>() {
-            return (host.trim_matches(|c| c == '[' || c == ']').to_string(), port);
+            return (
+                host.trim_matches(|c| c == '[' || c == ']').to_string(),
+                port,
+            );
         }
     }
     (value.to_string(), default_port)

@@ -187,17 +187,22 @@ async fn inspect_hardened_settings() {
     let host = inspect.host_config.expect("host config");
     assert_eq!(host.readonly_rootfs, Some(true));
     assert_eq!(host.privileged, Some(false));
-    assert!(host
-        .cap_drop
-        .unwrap_or_default()
-        .iter()
-        .any(|cap| cap.eq_ignore_ascii_case("ALL")));
-    assert!(host
-        .security_opt
-        .unwrap_or_default()
-        .iter()
-        .any(|opt| opt.contains("no-new-privileges")));
-    assert_eq!(inspect.config.and_then(|c| c.user).as_deref(), Some("65532:65532"));
+    assert!(
+        host.cap_drop
+            .unwrap_or_default()
+            .iter()
+            .any(|cap| cap.eq_ignore_ascii_case("ALL"))
+    );
+    assert!(
+        host.security_opt
+            .unwrap_or_default()
+            .iter()
+            .any(|opt| opt.contains("no-new-privileges"))
+    );
+    assert_eq!(
+        inspect.config.and_then(|c| c.user).as_deref(),
+        Some("65532:65532")
+    );
     let ports = inspect
         .network_settings
         .and_then(|n| n.ports)
@@ -293,10 +298,7 @@ async fn b2_cannot_connect_to_public_tcp() {
     let boxed = lab.hardened().await;
     let reach = connect_probe(&boxed, "1.1.1.1", 443).await;
     boxed.cleanup().await.ok();
-    assert!(
-        reach.is_blocked(),
-        "public TCP should fail, got {reach:?}"
-    );
+    assert!(reach.is_blocked(), "public TCP should fail, got {reach:?}");
 }
 
 #[tokio::test]
@@ -616,11 +618,7 @@ async fn b8_control_same_network_container_is_reachable() {
     let lab = Lab::start().await;
     let boxed = lab.hardened().await;
     let network = boxed.started.network.clone().unwrap();
-    let peer = lab
-        .engine
-        .start_helper_http(Some(&network))
-        .await
-        .unwrap();
+    let peer = lab.engine.start_helper_http(Some(&network)).await.unwrap();
     // Wait until the peer is serving, using the peer's own localhost.
     for _ in 0..50 {
         let ready = lab

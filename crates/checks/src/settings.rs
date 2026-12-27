@@ -77,7 +77,9 @@ fn inspect_file(
             check: "settings".into(),
             severity: Severity::Serious,
             title: "Secret-like text in the app folder".into(),
-            detail: format!("{rel} contains a private key or access key pattern. The value is not shown."),
+            detail: format!(
+                "{rel} contains a private key or access key pattern. The value is not shown."
+            ),
         });
     }
     if text.contains("DEBUG = True")
@@ -100,20 +102,27 @@ fn inspect_file(
             check: "settings".into(),
             severity: Severity::Warning,
             title: "App listens on all interfaces".into(),
-            detail: format!("{rel} binds to 0.0.0.0. The box still publishes only the localhost door."),
+            detail: format!(
+                "{rel} binds to 0.0.0.0. The box still publishes only the localhost door."
+            ),
         });
     }
     if is_compose_name(&lower) {
         findings.extend(compose_findings(&rel, &text));
     }
-    if lower == "dockerfile" && text.lines().any(|line| line.trim() == "USER root" || line.trim() == "USER 0")
+    if lower == "dockerfile"
+        && text
+            .lines()
+            .any(|line| line.trim() == "USER root" || line.trim() == "USER 0")
     {
         findings.push(Finding {
             id: format!("settings.root-user:{rel}"),
             check: "settings".into(),
             severity: Severity::Warning,
             title: "Dockerfile asks for root".into(),
-            detail: format!("{rel} sets USER root. The runner still starts the app as a non-root user."),
+            detail: format!(
+                "{rel} sets USER root. The runner still starts the app as a non-root user."
+            ),
         });
     }
     if lower == "dockerfile" {

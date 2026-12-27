@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::copy::excluded_name;
 use crate::schema::ProposedChange;
-use crate::{safe_relative, AiError};
+use crate::{AiError, safe_relative};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Proposal {
@@ -41,8 +41,8 @@ pub fn save_proposal(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| AiError::Message(err.to_string()))?;
     }
-    let text = serde_json::to_string_pretty(&proposal)
-        .map_err(|err| AiError::Message(err.to_string()))?;
+    let text =
+        serde_json::to_string_pretty(&proposal).map_err(|err| AiError::Message(err.to_string()))?;
     fs::write(path, text).map_err(|err| AiError::Message(err.to_string()))?;
     Ok(proposal)
 }

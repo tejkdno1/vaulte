@@ -213,17 +213,16 @@ impl Engine {
             profile = profile.with_data_dir(data_dir);
         }
         if let Some(secrets_dir) = options.secrets_dir.clone() {
-            profile = profile.with_ro_bind(format!(
-                "{}:/run/secrets:ro",
-                secrets_dir.display()
-            ));
+            profile = profile.with_ro_bind(format!("{}:/run/secrets:ro", secrets_dir.display()));
             profile.env.push("VAULTE_SECRETS=/run/secrets".into());
         }
         if config.mode == "record" {
             let ca_path = write_test_ca_bundle(self, &guard, &app_image, &log_dir).await?;
             profile = profile.with_ro_bind(format!("{}:/vaulte-test-ca.pem:ro", ca_path.display()));
             profile.env.push("SSL_CERT_FILE=/vaulte-test-ca.pem".into());
-            profile.env.push("REQUESTS_CA_BUNDLE=/vaulte-test-ca.pem".into());
+            profile
+                .env
+                .push("REQUESTS_CA_BUNDLE=/vaulte-test-ca.pem".into());
         }
         profile.network = NetworkKind::IsolatedInternal;
         let app = self.start_box_on_network(profile, &internal).await?;
@@ -267,10 +266,7 @@ async fn write_test_ca_bundle(
     let mut pem = String::new();
     for _ in 0..40 {
         let result = engine
-            .exec(
-                guard,
-                &["cat".into(), "/tmp/vaulte-test-ca.pem".into()],
-            )
+            .exec(guard, &["cat".into(), "/tmp/vaulte-test-ca.pem".into()])
             .await?;
         if result.succeeded() && result.stdout.contains("BEGIN CERTIFICATE") {
             pem = result.stdout;

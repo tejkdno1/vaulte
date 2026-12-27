@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_checks::{
-    cache_path, decide_gate, is_iso_date, load_cached, reminder_lines, save_cached, CheckReport,
-    Finding, GateDecision, OverrideRecord, ScannerStamp, Severity, SEMGREP_IMAGE, TRIVY_IMAGE,
+    CheckReport, Finding, GateDecision, OverrideRecord, SEMGREP_IMAGE, ScannerStamp, Severity,
+    TRIVY_IMAGE, cache_path, decide_gate, is_iso_date, load_cached, reminder_lines, save_cached,
 };
 
 fn temp_dir() -> PathBuf {
@@ -121,7 +121,11 @@ fn a_live_override_opens_the_gate_and_reminders_name_the_expiry() {
     let reminders = reminder_lines(&[live], "2026-12-26");
     let _ = fs::remove_dir_all(&dir);
     assert!(matches!(gate, GateDecision::Allow { .. }));
-    assert!(reminders.iter().any(|line| line.contains("expires on 2026-12-27")));
+    assert!(
+        reminders
+            .iter()
+            .any(|line| line.contains("expires on 2026-12-27"))
+    );
 }
 
 #[test]
@@ -144,19 +148,17 @@ fn cached_scanner_results_still_see_a_new_secret_file() {
     };
     save_cached(&workspace, &clean).unwrap();
     fs::write(app.join(".env"), "TOKEN=super-secret-value\n").unwrap();
-    let loaded = load_cached(
-        &workspace,
-        "sha256:cache-secret",
-        &app.to_string_lossy(),
-    )
-    .expect("cache should load");
+    let loaded = load_cached(&workspace, "sha256:cache-secret", &app.to_string_lossy())
+        .expect("cache should load");
     let text = serde_json::to_string(&loaded).unwrap();
     let _ = fs::remove_dir_all(&workspace);
-    assert!(loaded
-        .findings
-        .iter()
-        .any(|item| item.id.starts_with("settings.secret-file:")
-            && item.severity == Severity::Serious));
+    assert!(
+        loaded
+            .findings
+            .iter()
+            .any(|item| item.id.starts_with("settings.secret-file:")
+                && item.severity == Severity::Serious)
+    );
     assert!(!text.contains("super-secret-value"));
 }
 
@@ -207,14 +209,11 @@ fn expired_cache_is_ignored_even_for_the_same_image() {
     };
     save_cached(&workspace, &clean).unwrap();
     let path = cache_path(&workspace, "sha256:cache-expired");
-    let mut stored: CheckReport = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let mut stored: CheckReport =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     stored.cached_at_unix = 1;
     fs::write(&path, serde_json::to_string_pretty(&stored).unwrap()).unwrap();
-    let loaded = load_cached(
-        &workspace,
-        "sha256:cache-expired",
-        &app.to_string_lossy(),
-    );
+    let loaded = load_cached(&workspace, "sha256:cache-expired", &app.to_string_lossy());
     let _ = fs::remove_dir_all(&workspace);
     assert!(loaded.is_none());
 }
@@ -238,11 +237,7 @@ fn cache_is_ignored_when_the_digest_does_not_match() {
         trivy_db: String::new(),
     };
     save_cached(&workspace, &clean).unwrap();
-    let loaded = load_cached(
-        &workspace,
-        "sha256:cache-image-b",
-        &app.to_string_lossy(),
-    );
+    let loaded = load_cached(&workspace, "sha256:cache-image-b", &app.to_string_lossy());
     let _ = fs::remove_dir_all(&workspace);
     assert!(loaded.is_none());
 }

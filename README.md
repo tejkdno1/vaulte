@@ -56,9 +56,20 @@ Read next:
 - `docs/MILESTONE_5.md` — checks and gate
 - `docs/MILESTONE_6.md` — AI agent
 - `docs/MILESTONE_7.md` — secrets, backups, HTTPS, and WireGuard
+- `docs/COORDINATION.md` — memory between boxes. Links stay closed until you approve them later
 - `docs/LINUX_TESTS.md` — what must be tested on Linux
 - `docs/UNTESTED.md` — tests and live checks that have not been run
 - `examples/todo/` — the milestone 4 sample to-do app
+
+## Get the source
+
+```
+git clone https://github.com/tejkdno1/keepstead.git vaulte
+cd vaulte
+cargo build -p vaulte
+```
+
+Boxes, approvals, secrets, keys, and memory stay on the machine that runs Vaulte. They live in `.vaulte/` and in the host key folder. They are not part of this repository.
 
 ## Supported hosts
 
@@ -79,7 +90,10 @@ cargo check --workspace
 cargo test -p vaulte-checks -- --test-threads=1
 cargo test -p vaulte-guard --bin vaulte-guard -- --test-threads=1
 cargo test -p vaulte-runner --lib -- --test-threads=1
+cargo test -p vaulte-runner --lib memory -- --test-threads=1
 cargo test -p vaulte-ai -- --test-threads=1
+cargo test -p vaulte --test stage1 -- --test-threads=1
+cargo test -p vaulte --test mcp -- --test-threads=1
 cargo test -p vaulte-runner --test milestone1 -- --test-threads=1
 cargo test -p vaulte-runner --test milestone2 -- --test-threads=1
 cargo test -p vaulte-runner --test milestone3 -- --test-threads=1
@@ -92,6 +106,46 @@ The unrun list is in `docs/UNTESTED.md`. The full suite still needs Docker and t
 ```
 scripts/install-scanners.sh
 ```
+
+## Open the terminal interface
+
+From this folder, with a real terminal:
+
+```
+cargo run -p vaulte
+```
+
+Or after `cargo build -p vaulte`:
+
+```
+./target/debug/vaulte
+```
+
+That opens the home screen. Arrow keys, Enter, and Esc work. The input line accepts `/status`, `/review`, `/traffic`, `/help`, and `/quit` with no API key. Questions wait until AI is set up. After that, a question is previewed first. Type `/send` only after you have read the preview. Approving an update or starting the approved version needs you to choose Approve or Start, then type `APPROVE`. `NO_COLOR=1` turns colour off.
+
+The same owner actions also stay available on the CLI.
+
+## Connect Cursor or Claude Code
+
+Coding agents can talk to Vaulte over MCP. This does not need `VAULTE_AI_API_KEY`. Build the binary first, because compile output on stdout would break the MCP connection:
+
+```
+cargo build -p vaulte
+```
+
+Cursor reads `.cursor/mcp.json`. Claude Code reads `.mcp.json`. Both start:
+
+```
+./target/debug/vaulte mcp
+```
+
+from this folder. Build the binary before the agent connects.
+
+The agent can list boxes, read status, review, traffic, one box's memory, and app source, and change files in the recorded app folder. Secrets, `.env` files, data, and logs stay hidden. The agent can request a link. It cannot confirm, approve, deploy, override, or change rules. After a file change, you still test, review, and type `APPROVE` before anything goes live.
+
+## Memory
+
+Vaulte keeps one authenticated memory on the host. Boxes cannot read or write it. Show one box with `vaulte memory`. A coding agent with a shell on this Mac can still act as you; a typed confirm word does not stop that. Link records can be stored, but no path between boxes is open yet. Design notes are in `docs/COORDINATION.md`.
 
 ## Try the sample to-do app
 

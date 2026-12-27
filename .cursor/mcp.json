@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "vaulte": {
+      "type": "stdio",
+      "command": "./target/debug/vaulte",
+      "args": ["mcp"]
+    }
+  }
+}

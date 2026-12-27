@@ -229,10 +229,12 @@ fn migrate_legacy_identity(state_dir: &Path) -> Result<(), EngineError> {
         fs::create_dir_all(parent).map_err(|err| EngineError::Message(err.to_string()))?;
         set_mode(parent, 0o700)?;
     }
-    fs::rename(&legacy, &current).or_else(|_| {
-        fs::copy(&legacy, &current)?;
-        fs::remove_file(&legacy)
-    }).map_err(|err| EngineError::Message(err.to_string()))?;
+    fs::rename(&legacy, &current)
+        .or_else(|_| {
+            fs::copy(&legacy, &current)?;
+            fs::remove_file(&legacy)
+        })
+        .map_err(|err| EngineError::Message(err.to_string()))?;
     set_mode(&current, 0o600)?;
     Ok(())
 }
@@ -246,7 +248,11 @@ pub(crate) fn state_key(state_dir: &Path) -> String {
         .and_then(|item| item.to_str())
         .unwrap_or("app");
     let digest = Sha256::digest(canon.to_string_lossy().as_bytes());
-    let short: String = digest.iter().take(6).map(|byte| format!("{byte:02x}")).collect();
+    let short: String = digest
+        .iter()
+        .take(6)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     format!("{name}-{short}")
 }
 
@@ -291,7 +297,9 @@ fn encrypt_to(recipient: &str, plaintext: &[u8], dest: &Path) -> Result<(), Engi
         .map_err(|err| EngineError::Message(err.to_string()))?;
     if !output.status.success() {
         let _ = fs::remove_file(dest);
-        return Err(EngineError::Message("age could not encrypt the secret".into()));
+        return Err(EngineError::Message(
+            "age could not encrypt the secret".into(),
+        ));
     }
     Ok(())
 }
@@ -307,7 +315,9 @@ fn decrypt_to(identity: &Path, source: &Path, dest: &Path) -> Result<(), EngineE
         .map_err(|err| EngineError::Message(format!("age failed to start: {err}")))?;
     if !output.status.success() {
         let _ = fs::remove_file(dest);
-        return Err(EngineError::Message("age could not decrypt a secret".into()));
+        return Err(EngineError::Message(
+            "age could not decrypt a secret".into(),
+        ));
     }
     Ok(())
 }
@@ -346,7 +356,9 @@ fn find_bin(name: &str) -> Result<PathBuf, EngineError> {
         return Ok(local);
     }
     which(name).ok_or_else(|| {
-        EngineError::Message(format!("{name} is missing. Install age {AGE_VERSION} first."))
+        EngineError::Message(format!(
+            "{name} is missing. Install age {AGE_VERSION} first."
+        ))
     })
 }
 
@@ -421,7 +433,8 @@ mod tests {
         let cipher = fs::read(secrets_dir(&dir).join("DB_PASSWORD.age")).unwrap();
         let listed = names.join(",");
         let identity = identity_path(&dir);
-        let beside = dir.join("age-identity").exists() || secrets_dir(&dir).join("age-identity").exists();
+        let beside =
+            dir.join("age-identity").exists() || secrets_dir(&dir).join("age-identity").exists();
         let identity_exists = identity.is_file();
         cleanup(&dir);
         assert_eq!(names, vec!["DB_PASSWORD".to_string()]);
@@ -451,7 +464,9 @@ mod tests {
     #[test]
     fn bad_secret_name_is_refused() {
         let dir = temp_state();
-        let err = set_secret(&dir, "../escape", "value").unwrap_err().to_string();
+        let err = set_secret(&dir, "../escape", "value")
+            .unwrap_err()
+            .to_string();
         cleanup(&dir);
         assert!(err.contains("secret name"), "{err}");
     }

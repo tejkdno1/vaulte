@@ -10,8 +10,9 @@ Linux is untested. Nothing is approved for production.
 
 Docker must be running. These commands use fake data only.
 
+From the Vaulte folder:
+
 ```
-cd /Users/tejkdno1/SecureAIOS/vaulte
 cargo run -p vaulte -- stop
 cargo run -p vaulte -- test --app examples/todo/versions/v0
 cargo run -p vaulte -- check

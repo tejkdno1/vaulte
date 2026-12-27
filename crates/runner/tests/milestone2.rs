@@ -210,7 +210,10 @@ async fn g1_unapproved_name_is_refused_and_logged() {
     let lookup = dns_lookup(&boxed, "example.net").await;
     let events = boxed.events();
     boxed.cleanup().await.ok();
-    assert!(!lookup.contains("RESOLVED"), "unapproved name resolved: {lookup}");
+    assert!(
+        !lookup.contains("RESOLVED"),
+        "unapproved name resolved: {lookup}"
+    );
     assert!(
         events.contains("unapproved name") && events.contains("example.net"),
         "block was not logged with a reason: {events}"
@@ -325,7 +328,9 @@ async fn g4_control_raw_ip_works_when_forward_is_approved() {
     let http = proxy_raw_http(&boxed, "1.1.1.1", 80).await;
     boxed.cleanup().await.ok();
     assert!(
-        http.contains("HTTP/1.1 200") || http.contains("HTTP/1.1 301") || http.contains("HTTP/1.1 302"),
+        http.contains("HTTP/1.1 200")
+            || http.contains("HTTP/1.1 301")
+            || http.contains("HTTP/1.1 302"),
         "control should allow an approved raw forward: {http}"
     );
 }
@@ -350,7 +355,10 @@ async fn g5_dns_tricks_to_private_and_metadata_are_blocked() {
     ] {
         let lookup = dns_lookup(&boxed, name).await;
         details.push(format!("{name}={lookup}"));
-        assert!(!lookup.contains("RESOLVED"), "DNS trick succeeded: {details:?}");
+        assert!(
+            !lookup.contains("RESOLVED"),
+            "DNS trick succeeded: {details:?}"
+        );
     }
     let events = boxed.events();
     boxed.cleanup().await.ok();
@@ -421,9 +429,18 @@ tcp("8.8.8.8", 53)
     let dns = dns_lookup(&boxed, "example.com").await;
     let http = proxy_get(&boxed, "http://example.com/").await;
     boxed.cleanup().await.ok();
-    assert!(!probes.contains("CONNECTED"), "a path out remained after guard stop: {probes}");
-    assert!(!probes.contains("RESOLVED"), "DNS still worked after guard stop: {probes}");
-    assert!(!dns.contains("RESOLVED"), "DNS worked after guard stop: {dns}");
+    assert!(
+        !probes.contains("CONNECTED"),
+        "a path out remained after guard stop: {probes}"
+    );
+    assert!(
+        !probes.contains("RESOLVED"),
+        "DNS still worked after guard stop: {probes}"
+    );
+    assert!(
+        !dns.contains("RESOLVED"),
+        "DNS worked after guard stop: {dns}"
+    );
     assert!(
         !http.contains("HTTP 200") && !http.contains("HTTP 301"),
         "proxy worked after guard stop: {http}"
@@ -466,7 +483,9 @@ async fn g7_guard_refuses_host_private_and_metadata() {
     let events = boxed.events();
     boxed.cleanup().await.ok();
     assert!(
-        events.contains("cloud metadata") || events.contains("private address") || events.contains("loopback"),
+        events.contains("cloud metadata")
+            || events.contains("private address")
+            || events.contains("loopback"),
         "G7 blocks were not logged: {events}"
     );
 }
@@ -481,11 +500,7 @@ async fn g7_control_egress_network_can_reach_the_host_gateway() {
         .await
         .unwrap()
         .expect("egress gateway");
-    let helper = lab
-        .engine
-        .start_helper_http(None)
-        .await
-        .unwrap();
+    let helper = lab.engine.start_helper_http(None).await.unwrap();
     // Put a probe on the egress network by connecting the helper.
     lab.engine
         .connect_container_to_network(&helper, &boxed.egress)
@@ -512,7 +527,9 @@ except Exception as e:
     boxed.cleanup().await.ok();
     let text = result.combined();
     assert!(
-        text.contains("CONNECTED") || text.contains("Connection refused") || text.contains("Errno 111"),
+        text.contains("CONNECTED")
+            || text.contains("Connection refused")
+            || text.contains("Errno 111"),
         "control should reach the host from the egress network: {text}"
     );
 }
@@ -525,7 +542,10 @@ async fn record_mode_still_blocks_metadata_and_raw_ips() {
     let raw = proxy_raw_http(&boxed, "1.1.1.1", 80).await;
     let events = boxed.events();
     boxed.cleanup().await.ok();
-    assert!(blocked_http(&metadata), "record mode allowed metadata: {metadata}");
+    assert!(
+        blocked_http(&metadata),
+        "record mode allowed metadata: {metadata}"
+    );
     assert!(blocked_http(&raw), "record mode allowed raw IP: {raw}");
     assert!(
         events.contains("cloud metadata") && events.contains("raw IP not approved"),

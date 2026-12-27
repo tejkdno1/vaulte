@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::Path;
 
-use crate::redact::redact_text;
 use crate::AiError;
+use crate::redact::redact_text;
 
 const MAX_FILE_BYTES: u64 = 200_000;
 
@@ -67,7 +67,9 @@ pub fn preview_text(preview: &CopyPreview, config_summary: &str) -> String {
     for file in &preview.files {
         out.push_str(&format!("--- {} ---\n{}\n", file.path, file.contents));
     }
-    out.push_str("Send only after you confirm. The AI cannot approve, deploy, override, or change rules.\n");
+    out.push_str(
+        "Send only after you confirm. The AI cannot approve, deploy, override, or change rules.\n",
+    );
     out
 }
 

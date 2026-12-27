@@ -6,7 +6,7 @@ use tokio::net::UdpSocket;
 use tokio::time::timeout;
 
 use crate::eventlog::EventLog;
-use crate::policy::{normalize_host, Policy};
+use crate::policy::{Policy, normalize_host};
 
 const MAX_DNS: usize = 512;
 
@@ -72,13 +72,7 @@ async fn handle_query(
     let name = normalize_host(&parsed.name);
     let decision = policy.decide_dns_query(&name);
     if !decision.allow {
-        log.write(
-            mode_name(policy),
-            "block",
-            &decision.reason,
-            &name,
-            "dns",
-        );
+        log.write(mode_name(policy), "block", &decision.reason, &name, "dns");
         return Some(build_rcode_reply(query, 5));
     }
 
@@ -160,13 +154,7 @@ async fn handle_query(
         );
         return Some(build_rcode_reply(query, 5));
     }
-    log.write(
-        mode_name(policy),
-        "allow",
-        &decision.reason,
-        &name,
-        "dns",
-    );
+    log.write(mode_name(policy), "allow", &decision.reason, &name, "dns");
     Some(build_a_reply(query, &public))
 }
 

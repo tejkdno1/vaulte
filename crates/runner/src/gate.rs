@@ -2,12 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use vaulte_checks::{
-    cache_is_fresh, decide_gate, is_iso_date, load_cached, refresh_settings, reminder_lines,
-    run_checks, save_cached, today_utc, CheckInput, CheckReport, GateDecision, OverrideRecord,
-    Severity,
+    CheckInput, CheckReport, GateDecision, OverrideRecord, Severity, cache_is_fresh, decide_gate,
+    is_iso_date, load_cached, refresh_settings, reminder_lines, run_checks, save_cached, today_utc,
 };
 
-use crate::approve::{load_test, TestRecord};
+use crate::approve::{TestRecord, load_test};
 use crate::engine::{Engine, EngineError};
 
 pub fn check_path(state_dir: &Path) -> PathBuf {
@@ -64,12 +63,7 @@ pub fn ensure_check(state_dir: &Path, digest: &str) -> Result<CheckReport, Engin
             // A failed check stays failed until the owner runs check again.
             return Ok(report);
         }
-        if cache_is_fresh(
-            &Engine::workspace_root(),
-            &report,
-            digest,
-            &report.app_dir,
-        ) {
+        if cache_is_fresh(&Engine::workspace_root(), &report, digest, &report.app_dir) {
             let refreshed = refresh_settings(&report);
             write_json(&check_path(state_dir), &refreshed)?;
             return Ok(refreshed);
@@ -178,7 +172,8 @@ pub fn add_override(
         confirmed: true,
     };
     let mut overrides = load_overrides(state_dir);
-    overrides.retain(|item| !(item.finding_id == record.finding_id && item.digest == record.digest));
+    overrides
+        .retain(|item| !(item.finding_id == record.finding_id && item.digest == record.digest));
     overrides.push(record.clone());
     write_json(&overrides_path(state_dir), &overrides)?;
     Ok(record)
@@ -245,15 +240,15 @@ pub fn check_summary(state_dir: &Path) -> String {
                             &today_utc(),
                         )
                     }) {
-                        out.push_str(
-                            "Serious findings stay blocked unless you override them.\n",
-                        );
+                        out.push_str("Serious findings stay blocked unless you override them.\n");
                     }
                 }
             }
         }
         Err(_) => {
-            out.push_str("\nChecks: not run yet. Deploy runs them and refuses a failed or serious result.\n");
+            out.push_str(
+                "\nChecks: not run yet. Deploy runs them and refuses a failed or serious result.\n",
+            );
         }
     }
     for line in reminder_lines(&load_overrides(state_dir), &today_utc()) {
@@ -264,22 +259,21 @@ pub fn check_summary(state_dir: &Path) -> String {
 }
 
 fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), EngineError> {
-    let text = serde_json::to_string_pretty(value)
-        .map_err(|err| EngineError::Message(err.to_string()))?;
+    let text =
+        serde_json::to_string_pretty(value).map_err(|err| EngineError::Message(err.to_string()))?;
     fs::write(path, text).map_err(|err| EngineError::Message(err.to_string()))
 }
 
 fn read_json<T: for<'de> serde::Deserialize<'de>>(path: &Path) -> Result<T, EngineError> {
-    let text = fs::read_to_string(path).map_err(|err| {
-        EngineError::Message(format!("missing {}: {err}", path.display()))
-    })?;
+    let text = fs::read_to_string(path)
+        .map_err(|err| EngineError::Message(format!("missing {}: {err}", path.display())))?;
     serde_json::from_str(&text).map_err(|err| EngineError::Message(err.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vaulte_checks::{Finding, ScannerStamp, SEMGREP_IMAGE, TRIVY_IMAGE};
+    use vaulte_checks::{Finding, SEMGREP_IMAGE, ScannerStamp, TRIVY_IMAGE};
 
     fn temp_state() -> PathBuf {
         let nanos = std::time::SystemTime::now()
@@ -331,9 +325,15 @@ mod tests {
     fn override_needs_confirm_reason_and_a_real_date() {
         let dir = temp_state();
         write_report(&dir, vec![secret_finding()]);
-        let no_confirm = add_override(&dir, "settings.secret-file:.env", "needed", "2026-12-31", false)
-            .unwrap_err()
-            .to_string();
+        let no_confirm = add_override(
+            &dir,
+            "settings.secret-file:.env",
+            "needed",
+            "2026-12-31",
+            false,
+        )
+        .unwrap_err()
+        .to_string();
         let no_reason = add_override(&dir, "settings.secret-file:.env", "  ", "2026-12-31", true)
             .unwrap_err()
             .to_string();

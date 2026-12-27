@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use crate::{docker_output, image_present, CheckError, CheckInput, Finding, Severity};
+use crate::{CheckError, CheckInput, Finding, Severity, docker_output, image_present};
 
 pub fn scan_image(input: &CheckInput) -> Result<Vec<Finding>, CheckError> {
     if !image_present(&input.trivy_image) {
@@ -111,9 +111,8 @@ fn run_trivy(input: &CheckInput, extra: &[&str]) -> Result<String, CheckError> {
 }
 
 fn parse_report(text: String, check: &str) -> Result<Vec<Finding>, CheckError> {
-    let value: Value = serde_json::from_str(&text).map_err(|err| {
-        CheckError::Message(format!("Trivy did not return JSON: {err}"))
-    })?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|err| CheckError::Message(format!("Trivy did not return JSON: {err}")))?;
     let mut findings = Vec::new();
     let results = value
         .get("Results")
@@ -125,7 +124,10 @@ fn parse_report(text: String, check: &str) -> Result<Vec<Finding>, CheckError> {
             .get("Target")
             .and_then(|item| item.as_str())
             .unwrap_or("image");
-        if let Some(vulns) = result.get("Vulnerabilities").and_then(|item| item.as_array()) {
+        if let Some(vulns) = result
+            .get("Vulnerabilities")
+            .and_then(|item| item.as_array())
+        {
             for vuln in vulns {
                 let id = vuln
                     .get("VulnerabilityID")

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_runner::{
-    add_override, approve_learned, deploy, load_check, load_running, run_check_for_test, run_test,
-    run_test_app, stop_running, Engine, Severity,
+    Engine, Severity, add_override, approve_learned, deploy, load_check, load_running,
+    run_check_for_test, run_test, run_test_app, stop_running,
 };
 
 fn nanos() -> u128 {
@@ -156,7 +156,11 @@ async fn c4_control_working_checks_allow_deploy() {
     let dir = state_dir();
     let test = run_test(&engine, &dir, "v1").await.unwrap();
     let report = run_check_for_test(&dir, &test, None, None).unwrap();
-    assert!(report.failed_to_run.is_empty(), "{:?}", report.failed_to_run);
+    assert!(
+        report.failed_to_run.is_empty(),
+        "{:?}",
+        report.failed_to_run
+    );
     approve_learned(&dir, &test.digest).unwrap();
     let running = deploy(&engine, &dir).await.unwrap();
     cleanup(&engine, &dir).await;
@@ -225,7 +229,14 @@ async fn c6_expired_override_blocks_deploy() {
         .iter()
         .filter(|item| item.severity == Severity::Serious)
     {
-        add_override(&dir, &finding.id, "expired test override", "2026-12-25", true).unwrap();
+        add_override(
+            &dir,
+            &finding.id,
+            "expired test override",
+            "2026-12-25",
+            true,
+        )
+        .unwrap();
     }
     approve_learned(&dir, &test.digest).unwrap();
     let err = deploy(&engine, &dir).await.unwrap_err().to_string();
@@ -267,10 +278,9 @@ async fn c7_debug_warning_does_not_block_deploy() {
     let test = run_test_app(&engine, &dir, &app).await.unwrap();
     let report = run_check_for_test(&dir, &test, None, None).unwrap();
     assert!(
-        report
-            .findings
-            .iter()
-            .any(|item| item.id.starts_with("settings.debug:") && item.severity == Severity::Warning),
+        report.findings.iter().any(
+            |item| item.id.starts_with("settings.debug:") && item.severity == Severity::Warning
+        ),
         "debug mode was not warned: {:?}",
         report.findings
     );
@@ -404,7 +414,11 @@ async fn confirm_refuses_a_blocked_gate_and_keeps_the_old_version() {
     let running = deploy(&engine, &dir).await.unwrap();
     let blocked = copy_todo("confirm-secret");
     let app_py = fs::read_to_string(blocked.join("app.py")).unwrap();
-    fs::write(blocked.join("app.py"), format!("{app_py}\n# blocked update\n")).unwrap();
+    fs::write(
+        blocked.join("app.py"),
+        format!("{app_py}\n# blocked update\n"),
+    )
+    .unwrap();
     fs::write(blocked.join(".env"), "TOKEN=not-a-real-secret\n").unwrap();
     let second = run_test_app(&engine, &dir, &blocked).await.unwrap();
     run_check_for_test(&dir, &second, None, None).unwrap();
@@ -414,8 +428,9 @@ async fn confirm_refuses_a_blocked_gate_and_keeps_the_old_version() {
         .to_string();
     let still = load_running(&dir).unwrap();
     cleanup(&engine, &dir).await;
-    assert!(err.contains("check gate") || err.contains("secret"), "{err}");
+    assert!(
+        err.contains("check gate") || err.contains("secret"),
+        "{err}"
+    );
     assert_eq!(still.digest, running.digest);
 }
-
-

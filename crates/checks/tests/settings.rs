@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_checks::{
-    days_until, decide_gate, resolve_app_dir, run_checks, CheckInput, GateDecision, Severity,
+    CheckInput, GateDecision, Severity, days_until, decide_gate, resolve_app_dir, run_checks,
 };
 
 fn temp_dir() -> PathBuf {
@@ -30,14 +30,18 @@ fn settings_flag_a_secret_file_without_printing_it() {
     };
     let report = run_checks(&input);
     let _ = fs::remove_dir_all(&dir);
-    assert!(report
-        .findings
-        .iter()
-        .any(|item| item.id.starts_with("settings.secret-file:")
-            && item.severity == Severity::Serious));
-    assert!(!serde_json::to_string(&report)
-        .unwrap()
-        .contains("super-secret-value"));
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|item| item.id.starts_with("settings.secret-file:")
+                && item.severity == Severity::Serious)
+    );
+    assert!(
+        !serde_json::to_string(&report)
+            .unwrap()
+            .contains("super-secret-value")
+    );
 }
 
 #[test]
@@ -57,10 +61,11 @@ fn settings_flag_a_public_database_port() {
     };
     let report = run_checks(&input);
     let _ = fs::remove_dir_all(&dir);
-    assert!(report
-        .findings
-        .iter()
-        .any(|item| item.id.contains("settings.public-db") && item.severity == Severity::Serious));
+    assert!(
+        report.findings.iter().any(
+            |item| item.id.contains("settings.public-db") && item.severity == Severity::Serious
+        )
+    );
 }
 
 #[test]
@@ -94,10 +99,11 @@ fn debug_mode_is_a_warning() {
     };
     let report = run_checks(&input);
     let _ = fs::remove_dir_all(&dir);
-    assert!(report
-        .findings
-        .iter()
-        .any(|item| item.id.starts_with("settings.debug:") && item.severity == Severity::Warning));
+    assert!(
+        report.findings.iter().any(
+            |item| item.id.starts_with("settings.debug:") && item.severity == Severity::Warning
+        )
+    );
 }
 
 #[test]

@@ -23,9 +23,8 @@ struct RawChange {
 }
 
 pub fn parse_model_output(raw: &str) -> Result<AgentReply, AiError> {
-    let value: Value = serde_json::from_str(strip_fence(raw)).map_err(|_| {
-        AiError::Message("model output was not valid JSON and was ignored".into())
-    })?;
+    let value: Value = serde_json::from_str(strip_fence(raw))
+        .map_err(|_| AiError::Message("model output was not valid JSON and was ignored".into()))?;
     let questions = value
         .get("questions")
         .and_then(|item| item.as_array())
