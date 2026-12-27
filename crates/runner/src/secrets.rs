@@ -34,8 +34,41 @@ pub fn identity_root() -> PathBuf {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        PathBuf::from("/var/lib/vaulte/identities")
+        vaulte_support_dir().join("identities")
     }
+}
+
+pub(crate) fn vaulte_support_dir() -> PathBuf {
+    if let Ok(dir) = std::env::var("VAULTE_HOME")
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        PathBuf::from(home).join("Library/Application Support/Vaulte")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let system = PathBuf::from("/var/lib/vaulte");
+        if dir_is_writable(&system) {
+            return system;
+        }
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        PathBuf::from(home).join(".local/share/vaulte")
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn dir_is_writable(path: &Path) -> bool {
+    if !path.is_dir() && fs::create_dir_all(path).is_err() {
+        return false;
+    }
+    let probe = path.join(".vaulte-write-probe");
+    let wrote = fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(&probe);
+    wrote
 }
 
 pub fn runtime_secrets_dir(state_dir: &Path) -> PathBuf {

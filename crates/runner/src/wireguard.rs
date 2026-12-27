@@ -307,15 +307,7 @@ fn wg_bin() -> Result<PathBuf, EngineError> {
 }
 
 fn vaulte_support_dir() -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-        PathBuf::from(home).join("Library/Application Support/Vaulte")
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        PathBuf::from("/var/lib/vaulte")
-    }
+    crate::secrets::vaulte_support_dir()
 }
 
 fn set_mode(path: &Path, mode: u32) -> Result<(), EngineError> {
