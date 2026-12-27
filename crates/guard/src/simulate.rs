@@ -23,7 +23,6 @@ pub struct TestCa {
 
 impl TestCa {
     pub fn generate() -> Result<Self, String> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
         let mut params = CertificateParams::default();
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         params.key_usages = vec![
@@ -67,10 +66,14 @@ impl TestCa {
             .map_err(|err| err.to_string())?;
         let certs = vec![CertificateDer::from(cert.der().to_vec())];
         let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()));
-        let config = ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(certs, key_der)
-            .map_err(|err| err.to_string())?;
+        let config = ServerConfig::builder_with_provider(
+            rustls::crypto::aws_lc_rs::default_provider().into(),
+        )
+        .with_safe_default_protocol_versions()
+        .map_err(|err| err.to_string())?
+        .with_no_client_auth()
+        .with_single_cert(certs, key_der)
+        .map_err(|err| err.to_string())?;
         Ok(Arc::new(config))
     }
 }
@@ -86,7 +89,7 @@ pub async fn answer_https(client: TcpStream, ca: &TestCa, host: &str) -> std::io
         .await?;
     let config = ca
         .server_config(host)
-        .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
+        .map_err(std::io::Error::other)?;
     let acceptor = TlsAcceptor::from(config);
     let mut tls = acceptor.accept(client).await?;
     let mut buf = vec![0u8; 8192];

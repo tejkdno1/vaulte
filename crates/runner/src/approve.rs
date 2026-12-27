@@ -357,12 +357,12 @@ fn save_approval(
 
 pub async fn deploy(engine: &Engine, state_dir: &Path) -> Result<Running, EngineError> {
     let approved = load_approved(state_dir)?;
-    if let Ok(test) = load_test(state_dir) {
-        if test.digest != approved.digest {
-            return Err(EngineError::Message(
-                "the latest test is not approved; the running version stays as it is".into(),
-            ));
-        }
+    if let Ok(test) = load_test(state_dir)
+        && test.digest != approved.digest
+    {
+        return Err(EngineError::Message(
+            "the latest test is not approved; the running version stays as it is".into(),
+        ));
     }
     deploy_approved(engine, state_dir, &approved).await
 }
@@ -435,11 +435,11 @@ async fn deploy_approved_inner(
     if let Err(err) = attach_https(engine, state_dir, &mut boxed).await {
         boxed.cleanup().await.ok();
         crate::secrets::wipe_runtime_secrets(state_dir);
-        if recover {
-            if let Ok(previous) = read_json::<Approved>(&state_dir.join("previous-approved.json")) {
-                let _ = write_json(&state_dir.join("approved.json"), &previous);
-                let _ = Box::pin(deploy_approved_inner(engine, state_dir, &previous, false)).await;
-            }
+        if recover
+            && let Ok(previous) = read_json::<Approved>(&state_dir.join("previous-approved.json"))
+        {
+            let _ = write_json(&state_dir.join("approved.json"), &previous);
+            let _ = Box::pin(deploy_approved_inner(engine, state_dir, &previous, false)).await;
         }
         return Err(EngineError::Message(format!(
             "the localhost HTTPS door failed; the previous version was restored if it existed: {err}"

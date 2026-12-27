@@ -41,9 +41,8 @@ fn redact_tokens(line: &str) -> String {
 
 fn redact_token(token: &str) -> String {
     let core = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-' && ch != '_');
-    if core.starts_with("AKIA") && core.len() >= 16 {
-        "[redacted]".to_string()
-    } else if core.starts_with("sk-") && core.len() >= 12 {
+    if (core.starts_with("AKIA") && core.len() >= 16) || (core.starts_with("sk-") && core.len() >= 12)
+    {
         "[redacted]".to_string()
     } else {
         token.to_string()

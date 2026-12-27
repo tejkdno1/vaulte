@@ -145,7 +145,7 @@ pub(crate) fn excluded_name(name: &str) -> bool {
 }
 
 fn excluded_path(rel: &str) -> bool {
-    rel.split('/').any(|part| excluded_name(part))
+    rel.split('/').any(excluded_name)
 }
 
 fn relative(root: &Path, path: &Path) -> String {

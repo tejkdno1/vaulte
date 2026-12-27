@@ -48,12 +48,12 @@ pub fn scan(input: &CheckInput) -> Result<Vec<Finding>, CheckError> {
     let value: Value = serde_json::from_str(stdout.trim()).map_err(|err| {
         CheckError::Message(format!("Semgrep did not return JSON ({err}): {stderr}"))
     })?;
-    if let Some(errors) = value.get("errors").and_then(|item| item.as_array()) {
-        if !errors.is_empty() {
-            return Err(CheckError::Message(format!(
-                "Semgrep reported errors: {errors:?}"
-            )));
-        }
+    if let Some(errors) = value.get("errors").and_then(|item| item.as_array())
+        && !errors.is_empty()
+    {
+        return Err(CheckError::Message(format!(
+            "Semgrep reported errors: {errors:?}"
+        )));
     }
     if !output.status.success() && output.status.code() != Some(1) {
         return Err(CheckError::Message(format!(

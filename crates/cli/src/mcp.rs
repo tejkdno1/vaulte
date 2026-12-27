@@ -38,9 +38,7 @@ pub fn handle_request(state_dir: &Path, request: &Value) -> Option<Value> {
     if method.starts_with("notifications/") {
         return None;
     }
-    if id.is_none() {
-        return None;
-    }
+    id.as_ref()?;
     let result = match method {
         "initialize" => Ok(initialize_result(request)),
         "ping" => Ok(json!({})),

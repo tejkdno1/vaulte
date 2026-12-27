@@ -38,11 +38,12 @@ pub fn run_check_for_test(
     }
     let workspace = Engine::workspace_root();
     let app_dir = PathBuf::from(&test.app_dir);
-    if trivy_image.is_none() && semgrep_image.is_none() {
-        if let Some(cached) = load_cached(&workspace, &test.digest, &test.app_dir) {
-            write_json(&check_path(state_dir), &cached)?;
-            return Ok(cached);
-        }
+    if trivy_image.is_none()
+        && semgrep_image.is_none()
+        && let Some(cached) = load_cached(&workspace, &test.digest, &test.app_dir)
+    {
+        write_json(&check_path(state_dir), &cached)?;
+        return Ok(cached);
     }
     let mut input = CheckInput::new(workspace.clone(), app_dir, test.digest.clone());
     if let Some(image) = trivy_image {
@@ -69,32 +70,32 @@ pub fn ensure_check(state_dir: &Path, digest: &str) -> Result<CheckReport, Engin
             return Ok(refreshed);
         }
     }
-    if let Ok(test) = load_test(state_dir) {
-        if test.digest == digest {
-            if let Some(cached) = load_cached(&Engine::workspace_root(), digest, &test.app_dir) {
-                write_json(&check_path(state_dir), &cached)?;
-                return Ok(cached);
-            }
-            return run_check_for_test(state_dir, &test, None, None);
+    if let Ok(test) = load_test(state_dir)
+        && test.digest == digest
+    {
+        if let Some(cached) = load_cached(&Engine::workspace_root(), digest, &test.app_dir) {
+            write_json(&check_path(state_dir), &cached)?;
+            return Ok(cached);
         }
+        return run_check_for_test(state_dir, &test, None, None);
     }
     // Rollback deploys a previously approved digest. Use that digest's own check.
     if let Some(cached) = load_cached_for_digest(&Engine::workspace_root(), digest) {
         write_json(&check_path(state_dir), &cached)?;
         return Ok(cached);
     }
-    if let Some(stale) = load_cached_report(&Engine::workspace_root(), digest) {
-        if Path::new(&stale.app_dir).is_dir() {
-            let test = TestRecord {
-                digest: digest.to_string(),
-                destinations: Vec::new(),
-                mode: "record".into(),
-                used_test_key: true,
-                fake_data: true,
-                app_dir: stale.app_dir,
-            };
-            return run_check_for_test(state_dir, &test, None, None);
-        }
+    if let Some(stale) = load_cached_report(&Engine::workspace_root(), digest)
+        && Path::new(&stale.app_dir).is_dir()
+    {
+        let test = TestRecord {
+            digest: digest.to_string(),
+            destinations: Vec::new(),
+            mode: "record".into(),
+            used_test_key: true,
+            fake_data: true,
+            app_dir: stale.app_dir,
+        };
+        return run_check_for_test(state_dir, &test, None, None);
     }
     Err(EngineError::Message(
         "the latest check does not match the approved image".into(),

@@ -39,10 +39,10 @@ async fn cleanup(engine: &Engine, dir: &std::path::Path) {
 
 fn http_get(dir: &Path, path: &str) -> String {
     for _ in 0..20 {
-        if let Some(body) = try_http_get(dir, path) {
-            if body.contains("200") || body.contains("Todo") {
-                return body;
-            }
+        if let Some(body) = try_http_get(dir, path)
+            && (body.contains("200") || body.contains("Todo"))
+        {
+            return body;
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
     }

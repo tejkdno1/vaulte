@@ -31,7 +31,7 @@ pub struct MemoryEvent {
     pub reason: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BoxMemory {
     #[serde(default)]
     pub purpose: String,
@@ -499,17 +499,6 @@ impl MemoryStore {
             ));
         }
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-    }
-}
-
-impl Default for BoxMemory {
-    fn default() -> Self {
-        Self {
-            purpose: String::new(),
-            deleted: false,
-            approval: None,
-            events: Vec::new(),
-        }
     }
 }
 

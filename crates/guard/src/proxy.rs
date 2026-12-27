@@ -240,13 +240,13 @@ fn rewrite_request(header_text: &str, origin_target: &str) -> Vec<u8> {
 
 fn split_host_port(value: &str, default_port: u16) -> (String, u16) {
     let value = value.trim();
-    if let Some((host, port)) = value.rsplit_once(':') {
-        if let Ok(port) = port.parse::<u16>() {
-            return (
-                host.trim_matches(|c| c == '[' || c == ']').to_string(),
-                port,
-            );
-        }
+    if let Some((host, port)) = value.rsplit_once(':')
+        && let Ok(port) = port.parse::<u16>()
+    {
+        return (
+            host.trim_matches(|c| c == '[' || c == ']').to_string(),
+            port,
+        );
     }
     (value.to_string(), default_port)
 }

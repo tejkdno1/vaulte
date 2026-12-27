@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_checks::{
@@ -37,7 +37,7 @@ fn warning_debug() -> Finding {
     }
 }
 
-fn report(dir: &PathBuf, findings: Vec<Finding>) -> CheckReport {
+fn report(dir: &Path, findings: Vec<Finding>) -> CheckReport {
     CheckReport {
         digest: "sha256:abc".into(),
         app_dir: dir.to_string_lossy().into_owned(),
@@ -117,7 +117,11 @@ fn a_live_override_opens_the_gate_and_reminders_name_the_expiry() {
         expires: "2026-12-27".into(),
         confirmed: true,
     };
-    let gate = decide_gate(&report(&dir, vec![finding]), &[live.clone()], "2026-12-26");
+    let gate = decide_gate(
+        &report(&dir, vec![finding]),
+        std::slice::from_ref(&live),
+        "2026-12-26",
+    );
     let reminders = reminder_lines(&[live], "2026-12-26");
     let _ = fs::remove_dir_all(&dir);
     assert!(matches!(gate, GateDecision::Allow { .. }));

@@ -15,10 +15,10 @@ pub fn backup_dest(state_dir: &Path, dest: Option<&Path>) -> PathBuf {
     if let Some(dest) = dest {
         return dest.to_path_buf();
     }
-    if let Ok(dir) = std::env::var("VAULTE_BACKUP_DEST") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir);
-        }
+    if let Ok(dir) = std::env::var("VAULTE_BACKUP_DEST")
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir);
     }
     default_test_dest(state_dir)
 }
@@ -97,19 +97,19 @@ fn default_test_dest(state_dir: &Path) -> PathBuf {
 }
 
 fn backup_home() -> PathBuf {
-    if let Ok(dir) = std::env::var("VAULTE_BACKUP_HOME") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir);
-        }
+    if let Ok(dir) = std::env::var("VAULTE_BACKUP_HOME")
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir);
     }
     vaulte_support_dir()
 }
 
 fn backup_key_root() -> PathBuf {
-    if let Ok(dir) = std::env::var("VAULTE_BACKUP_KEY_DIR") {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir);
-        }
+    if let Ok(dir) = std::env::var("VAULTE_BACKUP_KEY_DIR")
+        && !dir.trim().is_empty()
+    {
+        return PathBuf::from(dir);
     }
     vaulte_support_dir().join("backup-keys")
 }
@@ -208,10 +208,10 @@ fn normalize_path(path: &Path) -> PathBuf {
         return canon;
     }
     if let Some(parent) = path.parent() {
-        if let Ok(canon_parent) = parent.canonicalize() {
-            if let Some(name) = path.file_name() {
-                return canon_parent.join(name);
-            }
+        if let Ok(canon_parent) = parent.canonicalize()
+            && let Some(name) = path.file_name()
+        {
+            return canon_parent.join(name);
         }
         let parent_norm = normalize_path(parent);
         if let Some(name) = path.file_name() {

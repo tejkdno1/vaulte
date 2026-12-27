@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_ai::{
@@ -17,7 +17,7 @@ fn temp_dir() -> PathBuf {
     dir
 }
 
-fn write_app(dir: &PathBuf) {
+fn write_app(dir: &Path) {
     fs::create_dir_all(dir.join("data")).unwrap();
     fs::write(dir.join("app.py"), "print('ok')\n").unwrap();
     fs::write(dir.join(".env"), "TOKEN=super-secret-value\n").unwrap();

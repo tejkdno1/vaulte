@@ -257,13 +257,13 @@ pub fn reminder_lines(overrides: &[OverrideRecord], today: &str) -> Vec<String> 
             ));
             continue;
         }
-        if let Some(days) = days_until(today, &item.expires) {
-            if days <= 7 {
-                lines.push(format!(
-                    "Reminder: override {} expires on {} ({} day(s) left).",
-                    item.finding_id, item.expires, days
-                ));
-            }
+        if let Some(days) = days_until(today, &item.expires)
+            && days <= 7
+        {
+            lines.push(format!(
+                "Reminder: override {} expires on {} ({} day(s) left).",
+                item.finding_id, item.expires, days
+            ));
         }
     }
     lines
