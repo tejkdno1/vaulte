@@ -93,6 +93,7 @@ pub async fn run_test(
 ) -> Result<TestRecord, EngineError> {
     fs::create_dir_all(state_dir).map_err(|err| EngineError::Message(err.to_string()))?;
     require_build_files_confirmed(state_dir)?;
+    crate::buildgate::consume_build_confirmation(state_dir)?;
     let dir = if variant == "v2" {
         Engine::workspace_root().join("fixtures/python-hello-outbound-v2")
     } else {
@@ -109,6 +110,7 @@ pub async fn run_test_app(
 ) -> Result<TestRecord, EngineError> {
     fs::create_dir_all(state_dir).map_err(|err| EngineError::Message(err.to_string()))?;
     require_build_files_confirmed(state_dir)?;
+    crate::buildgate::consume_build_confirmation(state_dir)?;
     let (_tag, digest) = engine.build_python_app(app_dir).await?;
     finish_test(engine, state_dir, digest, true, app_dir).await
 }
@@ -152,7 +154,7 @@ async fn finish_test(
         .map(|item| format!("{} {}", item.method, item.path))
         .collect::<Vec<_>>();
     let probe = boxed.app.python(&probe_script(&specs)).await?;
-    let exercised = mark_exercised(&labels, &probe.combined());
+    let exercised = mark_exercised_from_probe(&labels, &probe.stderr, &probe.stdout);
     let events = boxed.events();
     boxed.cleanup().await.ok();
     if folder_app {
@@ -393,12 +395,20 @@ fn safe_test_path(path: &str) -> bool {
         })
 }
 
-pub fn mark_exercised(requests: &[String], probe_output: &str) -> Vec<String> {
+pub fn mark_exercised_from_probe(
+    requests: &[String],
+    probe_stderr: &str,
+    _probe_stdout: &str,
+) -> Vec<String> {
+    mark_exercised(requests, probe_stderr)
+}
+
+pub fn mark_exercised(requests: &[String], probe_stderr: &str) -> Vec<String> {
     requests
         .iter()
         .map(|label| {
-            let prefix = format!("RESULT {label} ");
-            let status = probe_output.lines().find_map(|line| {
+            let prefix = format!("RESULT vaulte-probe {label} ");
+            let status = probe_stderr.lines().find_map(|line| {
                 line.strip_prefix(&prefix)
                     .and_then(|rest| rest.split_whitespace().next())
                     .and_then(|code| code.parse::<u16>().ok())
@@ -412,7 +422,7 @@ pub fn mark_exercised(requests: &[String], probe_output: &str) -> Vec<String> {
 }
 
 fn probe_script(requests: &[TestRequest]) -> String {
-    let mut out = String::from("import urllib.request\nimport urllib.error\n");
+    let mut out = String::from("import sys\nimport urllib.request\nimport urllib.error\n");
     for request in requests {
         let data = if request.body.is_empty() {
             "None".into()
@@ -436,7 +446,7 @@ fn probe_script(requests: &[TestRequest]) -> String {
         ));
         let label = format!("{} {}", request.method, request.path);
         out.push_str(&format!(
-            "try:\n    resp = urllib.request.urlopen(req, timeout=20)\n    print('RESULT {label} {{}}'.format(resp.status))\n    print(resp.read().decode())\nexcept urllib.error.HTTPError as err:\n    print('RESULT {label} {{}}'.format(err.code))\n    print(err.read().decode())\nexcept Exception as err:\n    print('RESULT {label} 0')\n    print(err)\n",
+            "try:\n    resp = urllib.request.urlopen(req, timeout=20)\n    print('RESULT vaulte-probe {label} {{}}'.format(resp.status), file=sys.stderr)\n    print(resp.read().decode())\nexcept urllib.error.HTTPError as err:\n    print('RESULT vaulte-probe {label} {{}}'.format(err.code), file=sys.stderr)\n    print(err.read().decode())\nexcept Exception as err:\n    print('RESULT vaulte-probe {label} 0', file=sys.stderr)\n    print(err)\n",
         ));
     }
     out
@@ -853,7 +863,7 @@ mod tests {
         assert!(text.contains("POST /save failed"), "{text}");
         let marked = mark_exercised(
             &["GET /health".into(), "POST /save".into()],
-            "RESULT GET /health 200\nok\nRESULT POST /save 500\n",
+            "RESULT vaulte-probe GET /health 200\nRESULT vaulte-probe POST /save 500\n",
         );
         assert_eq!(
             marked,
@@ -862,5 +872,20 @@ mod tests {
                 "POST /save failed".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn app_output_cannot_fake_a_passed_request() {
+        let marked = mark_exercised(
+            &["GET /health".into()],
+            "not ready\nRESULT GET /health 200\n",
+        );
+        assert_eq!(marked, vec!["GET /health failed".to_string()]);
+        let trusted = mark_exercised_from_probe(
+            &["GET /health".into()],
+            "RESULT vaulte-probe GET /health 500\n",
+            "app says RESULT GET /health 200\n",
+        );
+        assert_eq!(trusted, vec!["GET /health failed".to_string()]);
     }
 }

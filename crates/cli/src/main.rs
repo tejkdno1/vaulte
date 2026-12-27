@@ -57,6 +57,9 @@ enum Commands {
     ConfirmBuild {
         #[arg(long, default_value_t = false)]
         confirm: bool,
+        /// Short code printed by confirm-build for the diff that was shown.
+        #[arg(long)]
+        code: Option<String>,
     },
     /// Approve the tested image and keep current rules. No digest to copy.
     Confirm,
@@ -333,13 +336,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Review => {
             print!("{}", review_text(&state_dir)?);
         }
-        Commands::ConfirmBuild { confirm } => {
+        Commands::ConfirmBuild { confirm, code } => {
             print!("{}", pending_build_text(&state_dir)?);
             if confirm {
-                confirm_build_files(&state_dir)?;
-                println!("Confirmed build files. The next test may build them.");
+                let Some(code) = code.filter(|item| !item.is_empty()) else {
+                    return Err("confirm needs --code with the short code printed above".into());
+                };
+                match confirm_build_files(&state_dir, &code) {
+                    Ok(()) => {
+                        println!("Confirmed build files. The next test may build them.");
+                    }
+                    Err(err) => {
+                        print!("{}", pending_build_text(&state_dir)?);
+                        return Err(err.into());
+                    }
+                }
             } else {
-                println!("No build started. Pass --confirm after you have read these files.");
+                println!(
+                    "No build started. Pass --confirm --code CODE after you have read these files."
+                );
             }
         }
         Commands::Confirm => {

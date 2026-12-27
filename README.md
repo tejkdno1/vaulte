@@ -47,7 +47,7 @@ Vaulte is not unhackable. Containers share a kernel. A host compromise, or a bug
 ## How a change moves
 
 1. **Bring the code.** A folder, a sample app, or work from an agent.
-2. **Test with fake data.** Vaulte records outbound attempts from the test requests. If an agent changed any file through MCP, read the full diff with `vaulte confirm-build` and confirm before that build. Confirmation is bound to the file hashes.
+2. **Test with fake data.** Vaulte records outbound attempts from the test requests. If an agent changed any file through MCP, read the full diff with `vaulte confirm-build` and confirm with the short code it printed. That confirmation applies to one build.
 3. **Review in plain language.** New destinations come first. The review marks each test request passed or failed.
 4. **You type the yes.** `APPROVE` is an owner action.
 5. **Run inside the guard.** Unapproved destinations are blocked and explained.
@@ -88,7 +88,7 @@ cargo build -p vaulte
 
 Cursor reads `.cursor/mcp.json`. Claude Code reads `.mcp.json`.
 
-An agent can list boxes, read status, review, traffic, memory, and source, and change files in the recorded app folder. Secrets, `.env` files, data, and logs stay hidden. MCP writes stay inside the app folder and refuse a symlink, including a dangling one. After an agent changes any file through MCP, the next build waits until you run `vaulte confirm-build`, read the full diff, and then `vaulte confirm-build --confirm`. The confirmation is bound to those file hashes; if anything changed since, the build is refused. Control characters in the diff are shown as visible escapes. App builds copy a filtered folder, so `.env` and key files stay out of the build context. Edits made outside MCP, or by an agent with shell access, can bypass this check. After a file change, you still test, review, and type `APPROVE`.
+An agent can list boxes, read status, review, traffic, memory, and source, and change files in the recorded app folder. Secrets, `.env` files, data, and logs stay hidden. MCP writes stay inside the app folder and refuse a symlink, including a dangling one. After an agent changes any file through MCP, the next build waits until you run `vaulte confirm-build`, read the full diff, and then `vaulte confirm-build --confirm --code CODE` with the short code it printed. If anything changed since, confirm is refused and the new diff is shown. That confirmation applies once, to one build. Your later edits do not lock the box. Paths are normalized so one file has one entry. Control, bidirectional, and zero-width characters in the diff are shown as visible escapes. Test pass or fail comes from the probe, not from text the app can write. App builds copy a filtered folder, so `.env` and key files stay out of the build context. Edits made outside MCP, or by an agent with shell access, can bypass this check. After a file change, you still test, review, and type `APPROVE`.
 
 ### AI
 

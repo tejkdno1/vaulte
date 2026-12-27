@@ -74,7 +74,7 @@ pub fn note_agent_change(
 ) -> Result<(), EngineError> {
     fs::create_dir_all(state_dir).map_err(|err| EngineError::Message(err.to_string()))?;
     let mut pending = load_pending(state_dir).unwrap_or_default();
-    let key = rel.replace('\\', "/");
+    let key = normalize_rel(rel)?;
     let original = pending
         .files
         .get(&key)
@@ -96,11 +96,12 @@ pub fn note_agent_build_file(
     rel: &str,
     content: &str,
 ) -> Result<(), EngineError> {
+    let key = normalize_rel(rel)?;
     let before = app_dir(state_dir)
         .ok()
-        .and_then(|dir| fs::read_to_string(dir.join(rel)).ok())
+        .and_then(|dir| fs::read_to_string(dir.join(&key)).ok())
         .unwrap_or_default();
-    note_agent_change(state_dir, rel, &before, content)
+    note_agent_change(state_dir, &key, &before, content)
 }
 
 pub fn pending_build_text(state_dir: &Path) -> Result<String, EngineError> {
@@ -128,14 +129,36 @@ pub fn pending_build_text(state_dir: &Path) -> Result<String, EngineError> {
         }
         out.push('\n');
     }
-    out.push_str("Nothing is built until you run: vaulte confirm-build --confirm\n");
+    out.push_str(&format!("Confirm code: {}\n", confirm_code(&pending)));
+    out.push_str("Nothing is built until you run: vaulte confirm-build --confirm --code CODE\n");
     Ok(out)
 }
 
-pub fn confirm_build_files(state_dir: &Path) -> Result<(), EngineError> {
-    let pending = load_pending(state_dir).unwrap_or_default();
+pub fn consume_build_confirmation(state_dir: &Path) -> Result<(), EngineError> {
+    let path = state_dir.join(CONFIRMED);
+    if path.is_file() {
+        fs::remove_file(&path).map_err(|err| EngineError::Message(err.to_string()))?;
+    }
+    Ok(())
+}
+
+pub fn confirm_build_files(state_dir: &Path, code: &str) -> Result<(), EngineError> {
+    let mut pending = load_pending(state_dir).unwrap_or_default();
     if pending.files.is_empty() {
         return Ok(());
+    }
+    if refresh_pending_from_disk(state_dir, &mut pending)? {
+        write_pending(state_dir, &pending)?;
+        return Err(EngineError::Message(
+            "files changed since the diff was shown; read the new diff and confirm the new code"
+                .into(),
+        ));
+    }
+    let want = confirm_code(&pending);
+    if code.trim() != want {
+        return Err(EngineError::Message(format!(
+            "confirm code does not match what was shown; expected {want}"
+        )));
     }
     verify_hashes(state_dir, &pending_hashes(&pending))?;
     let confirmed = ConfirmedBuild {
@@ -206,6 +229,57 @@ fn hash_text(content: &str) -> String {
     format!("{:x}", Sha256::digest(content.as_bytes()))
 }
 
+fn normalize_rel(rel: &str) -> Result<String, EngineError> {
+    let rel = rel.replace('\\', "/");
+    let mut parts = Vec::new();
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            return Err(EngineError::Message(format!(
+                "refusing path outside the app folder: {rel}"
+            )));
+        }
+        parts.push(part);
+    }
+    if parts.is_empty() {
+        return Err(EngineError::Message("refusing an empty app path".into()));
+    }
+    Ok(parts.join("/"))
+}
+
+fn confirm_code(pending: &PendingBuild) -> String {
+    let mut payload = String::new();
+    for (path, file) in &pending.files {
+        payload.push_str(path);
+        payload.push('\0');
+        payload.push_str(&file.sha256);
+        payload.push('\n');
+    }
+    let digest = format!("{:x}", Sha256::digest(payload.as_bytes()));
+    digest.chars().take(8).collect()
+}
+
+fn refresh_pending_from_disk(
+    state_dir: &Path,
+    pending: &mut PendingBuild,
+) -> Result<bool, EngineError> {
+    let root = app_dir(state_dir)?;
+    let mut changed = false;
+    for (rel, file) in pending.files.iter_mut() {
+        let path = root.join(rel);
+        let bytes = fs::read(&path).unwrap_or_default();
+        let got = format!("{:x}", Sha256::digest(&bytes));
+        if got != file.sha256 {
+            file.sha256 = got;
+            file.after = String::from_utf8_lossy(&bytes).into_owned();
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
 fn visible_diff(path: &str, before: &str, after: &str) -> String {
     let mut out = format!("--- {path}\n+++ {path}\n");
     let old: Vec<&str> = before.lines().collect();
@@ -248,11 +322,25 @@ fn visible(text: &str) -> String {
             out.push_str("\\t");
         } else if ch.is_control() {
             out.push_str(&format!("\\x{:02x}", ch as u32));
+        } else if is_invisible_or_bidi(ch) {
+            out.push_str(&format!("\\u{{{:x}}}", ch as u32));
         } else {
             out.push(ch);
         }
     }
     out
+}
+
+fn is_invisible_or_bidi(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{00ad}'
+            | '\u{061c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+    )
 }
 
 fn load_pending(state_dir: &Path) -> Result<PendingBuild, EngineError> {
@@ -340,9 +428,87 @@ mod tests {
         fs::write(app.join("main.py"), "print('agent')\n").unwrap();
         note_agent_build_file(&state, "main.py", "print('agent')\n").unwrap();
         fs::write(app.join("main.py"), "print('later')\n").unwrap();
-        let err = confirm_build_files(&state).unwrap_err().to_string();
+        let err = confirm_build_files(&state, "unused")
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("changed") || err.contains("hash"), "{err}");
         require_build_files_confirmed(&state).unwrap_err();
+    }
+
+    #[test]
+    fn confirmation_applies_once_and_later_owner_edits_do_not_lock() {
+        let (state, app) = setup();
+        fs::write(app.join("main.py"), "print('agent')\n").unwrap();
+        note_agent_build_file(&state, "main.py", "print('agent')\n").unwrap();
+        let shown = pending_build_text(&state).unwrap();
+        let code = confirm_code_from(&shown);
+        confirm_build_files(&state, &code).unwrap();
+        require_build_files_confirmed(&state).unwrap();
+        consume_build_confirmation(&state).unwrap();
+        fs::write(app.join("main.py"), "print('owner')\n").unwrap();
+        require_build_files_confirmed(&state).unwrap();
+    }
+
+    #[test]
+    fn confirm_requires_the_shown_code_and_refuses_a_stale_one() {
+        let (state, app) = setup();
+        fs::write(app.join("main.py"), "print('agent')\n").unwrap();
+        note_agent_build_file(&state, "main.py", "print('agent')\n").unwrap();
+        let shown = pending_build_text(&state).unwrap();
+        assert!(shown.contains("Confirm code:"), "{shown}");
+        let code = confirm_code_from(&shown);
+        confirm_build_files(&state, "nope").unwrap_err();
+        fs::write(app.join("main.py"), "print('changed-again')\n").unwrap();
+        let err = confirm_build_files(&state, &code).unwrap_err().to_string();
+        assert!(err.contains("changed") || err.contains("code"), "{err}");
+        let fresh = pending_build_text(&state).unwrap();
+        assert!(fresh.contains("print('changed-again')"), "{fresh}");
+        let new_code = confirm_code_from(&fresh);
+        assert_ne!(new_code, code);
+    }
+
+    #[test]
+    fn one_file_has_one_normalized_pending_entry() {
+        let (state, app) = setup();
+        fs::write(app.join("main.py"), "print('one')\n").unwrap();
+        note_agent_build_file(&state, "./main.py", "print('one')\n").unwrap();
+        note_agent_build_file(&state, "main.py", "print('two')\n").unwrap();
+        fs::write(app.join("main.py"), "print('two')\n").unwrap();
+        let shown = pending_build_text(&state).unwrap();
+        let entries = shown.matches("sha256:").count();
+        assert_eq!(entries, 1, "path variants created extra entries: {shown}");
+        assert!(shown.contains("main.py"), "{shown}");
+        assert!(!shown.contains("./main.py"), "{shown}");
+    }
+
+    #[test]
+    fn pending_text_escapes_bidi_and_zero_width_characters() {
+        let (state, app) = setup();
+        let content = "safe\u{202e}txt\u{200b}end\n";
+        fs::write(app.join("main.py"), content).unwrap();
+        note_agent_build_file(&state, "main.py", content).unwrap();
+        let shown = pending_build_text(&state).unwrap();
+        assert!(
+            !shown.contains('\u{202e}'),
+            "raw bidi override was printed: {shown:?}"
+        );
+        assert!(
+            !shown.contains('\u{200b}'),
+            "raw zero-width space was printed: {shown:?}"
+        );
+        assert!(
+            shown.contains("\\u{202e}") && shown.contains("\\u{200b}"),
+            "bidi or zero-width character was not escaped: {shown:?}"
+        );
+    }
+
+    fn confirm_code_from(shown: &str) -> String {
+        shown
+            .lines()
+            .find_map(|line| line.strip_prefix("Confirm code: "))
+            .unwrap_or("")
+            .trim()
+            .to_string()
     }
 
     #[test]

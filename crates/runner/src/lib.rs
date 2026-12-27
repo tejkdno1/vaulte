@@ -16,16 +16,16 @@ mod wireguard;
 pub use approve::{
     Approved, Running, TEST_KEY, TestRecord, approve_confirm, approve_keep_rules, approve_learned,
     confirm, confirm_ready, default_state_dir, deploy, load_approved, load_running, load_test,
-    load_test_requests, mark_exercised, review_text, rollback, run_test, run_test_app,
-    state_dir_for_app, stop_running,
+    load_test_requests, mark_exercised, mark_exercised_from_probe, review_text, rollback, run_test,
+    run_test_app, state_dir_for_app, stop_running,
 };
 
 pub use backup::{
     backup_app, backup_dest, backup_key_path, restore_app, restore_live, snapshot_matches_live,
 };
 pub use buildgate::{
-    confirm_build_files, is_build_file, note_agent_build_file, note_agent_change,
-    pending_build_text, require_build_files_confirmed,
+    confirm_build_files, consume_build_confirmation, is_build_file, note_agent_build_file,
+    note_agent_change, pending_build_text, require_build_files_confirmed,
 };
 pub use engine::{
     BoxHandle, Engine, EngineError, ExecResult, FixtureImages, ProbeOutcome, Reach, StartedBox,

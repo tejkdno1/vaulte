@@ -211,7 +211,12 @@ fn agent_dockerfile_edit_must_be_confirmed_before_build() {
     );
     let shown = vaulte_runner::pending_build_text(&state).unwrap();
     assert!(shown.contains("Dockerfile"), "{shown}");
-    vaulte_runner::confirm_build_files(&state).unwrap();
+    let code = shown
+        .lines()
+        .find_map(|line| line.strip_prefix("Confirm code: "))
+        .unwrap()
+        .trim();
+    vaulte_runner::confirm_build_files(&state, code).unwrap();
     vaulte_runner::require_build_files_confirmed(&state).unwrap();
 }
 
