@@ -147,11 +147,12 @@ async fn finish_test(
         )
         .await?;
     let specs = load_test_request_specs(app_dir, folder_app)?;
-    let exercised = specs
+    let labels = specs
         .iter()
         .map(|item| format!("{} {}", item.method, item.path))
         .collect::<Vec<_>>();
     let probe = boxed.app.python(&probe_script(&specs)).await?;
+    let exercised = mark_exercised(&labels, &probe.combined());
     let events = boxed.events();
     boxed.cleanup().await.ok();
     if folder_app {
@@ -392,6 +393,24 @@ fn safe_test_path(path: &str) -> bool {
         })
 }
 
+pub fn mark_exercised(requests: &[String], probe_output: &str) -> Vec<String> {
+    requests
+        .iter()
+        .map(|label| {
+            let prefix = format!("RESULT {label} ");
+            let status = probe_output.lines().find_map(|line| {
+                line.strip_prefix(&prefix)
+                    .and_then(|rest| rest.split_whitespace().next())
+                    .and_then(|code| code.parse::<u16>().ok())
+            });
+            match status {
+                Some(code) if (200..400).contains(&code) => format!("{label} passed"),
+                _ => format!("{label} failed"),
+            }
+        })
+        .collect()
+}
+
 fn probe_script(requests: &[TestRequest]) -> String {
     let mut out = String::from("import urllib.request\nimport urllib.error\n");
     for request in requests {
@@ -415,9 +434,10 @@ fn probe_script(requests: &[TestRequest]) -> String {
             "print('EXERCISED {} {}')\n",
             request.method, request.path
         ));
-        out.push_str(
-            "try:\n    resp = urllib.request.urlopen(req, timeout=20)\n    print(resp.read().decode())\nexcept urllib.error.HTTPError as err:\n    print(err.read().decode())\nexcept Exception as err:\n    print(err)\n",
-        );
+        let label = format!("{} {}", request.method, request.path);
+        out.push_str(&format!(
+            "try:\n    resp = urllib.request.urlopen(req, timeout=20)\n    print('RESULT {label} {{}}'.format(resp.status))\n    print(resp.read().decode())\nexcept urllib.error.HTTPError as err:\n    print('RESULT {label} {{}}'.format(err.code))\n    print(err.read().decode())\nexcept Exception as err:\n    print('RESULT {label} 0')\n    print(err)\n",
+        ));
     }
     out
 }
@@ -817,6 +837,30 @@ mod tests {
         assert!(
             requests.iter().any(|item| item == "POST /save"),
             "{requests:?}"
+        );
+    }
+
+    #[test]
+    fn review_marks_each_request_passed_or_failed() {
+        let dir = temp_state();
+        fs::write(
+            dir.join("last-test.json"),
+            r#"{"digest":"sha256:abc","destinations":[],"mode":"record","used_test_key":true,"fake_data":true,"app_dir":"/tmp/app","exercised":["GET /health passed","POST /save failed"]}"#,
+        )
+        .unwrap();
+        let text = review_text(&dir).unwrap();
+        assert!(text.contains("GET /health passed"), "{text}");
+        assert!(text.contains("POST /save failed"), "{text}");
+        let marked = mark_exercised(
+            &["GET /health".into(), "POST /save".into()],
+            "RESULT GET /health 200\nok\nRESULT POST /save 500\n",
+        );
+        assert_eq!(
+            marked,
+            vec![
+                "GET /health passed".to_string(),
+                "POST /save failed".to_string()
+            ]
         );
     }
 }

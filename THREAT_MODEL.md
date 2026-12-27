@@ -42,6 +42,7 @@ Nothing goes live with a serious problem we can detect unless the owner knowingl
 4. **Public door.** Internet traffic reaches the app only through Caddy.
 5. **Private door.** Admin functions are reachable only over WireGuard, and only after milestone 7.
 6. **AI boundary.** The agent works on a copy of the project, with no production mounts and no real secrets.
+6a. **MCP write boundary.** A coding agent connected through MCP can change files in the recorded app folder. The next build waits for the owner to read the full diff and confirm those file hashes. Edits made outside MCP, or by an agent with shell access, can bypass this check.
 7. **Check boundary.** Trivy, Semgrep, and our settings checks run outside the app. A check that fails to run counts as failed.
 8. **Record boundary.** Event history is append-only and not mounted into the app.
 9. **Process boundary.** The approved image may contain the app runtime. Extra shells, extra interpreters, compilers, and package managers stay out of the runtime image when the app can run without them.

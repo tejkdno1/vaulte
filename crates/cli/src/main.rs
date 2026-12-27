@@ -53,7 +53,7 @@ enum Commands {
     },
     /// Show the plain-language summary. New destinations come first.
     Review,
-    /// Show agent edits to Dockerfile or dependency files. Needs --confirm before any build.
+    /// Show agent file changes. Needs --confirm before any build.
     ConfirmBuild {
         #[arg(long, default_value_t = false)]
         confirm: bool,

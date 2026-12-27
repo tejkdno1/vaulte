@@ -214,3 +214,25 @@ fn agent_dockerfile_edit_must_be_confirmed_before_build() {
     vaulte_runner::confirm_build_files(&state).unwrap();
     vaulte_runner::require_build_files_confirmed(&state).unwrap();
 }
+
+#[test]
+fn any_agent_file_change_must_be_confirmed_before_build() {
+    let (state, _) = setup();
+    let wrote = text(&call(
+        &state,
+        "vaulte_write_file",
+        json!({
+            "box": "todo",
+            "path": "main.py",
+            "content": "print('changed')\n"
+        }),
+    ));
+    assert!(wrote.contains("did not approve or deploy"), "{wrote}");
+    let err = vaulte_runner::require_build_files_confirmed(&state)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("confirm"), "{err}");
+    let shown = vaulte_runner::pending_build_text(&state).unwrap();
+    assert!(shown.contains("main.py"), "{shown}");
+    assert!(shown.contains("print('changed')"), "{shown}");
+}

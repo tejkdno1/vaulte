@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use vaulte_ai::redact_text;
 use vaulte_runner::{
-    MemoryStore, is_build_file, load_test, note_agent_build_file, review_text, status_text,
-    traffic_text,
+    MemoryStore, load_test, note_agent_change, review_text, status_text, traffic_text,
 };
 
 use crate::boxes::{find_box, list_boxes};
@@ -213,7 +212,7 @@ fn help_text() -> String {
      You can list boxes, read status, review, traffic, one box's memory, and app source, and change app source files.\n\
      You can request a link. You cannot confirm, approve, deploy, override, change rules, or read or write secrets.\n\
      After a file change, the owner still tests, reviews, and types APPROVE before anything goes live.\n\
-     Dockerfile and dependency edits wait for vaulte confirm-build before any build. Writes never follow a symlink."
+     Any file change waits for vaulte confirm-build before any build. Writes never follow a symlink."
         .into()
 }
 
@@ -334,15 +333,11 @@ fn write_file(state_dir: &Path, rel: &str, content: &str) -> Result<String, Stri
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;
         refuse_symlink(&root, &path, rel)?;
     }
+    let before = fs::read_to_string(&path).unwrap_or_default();
     fs::write(&path, content).map_err(|err| err.to_string())?;
-    if is_build_file(rel) {
-        note_agent_build_file(state_dir, rel, content).map_err(|err| err.to_string())?;
-        return Ok(format!(
-            "Wrote {rel}. This did not approve or deploy. The owner must confirm this build file with vaulte confirm-build before any build. Test, checks, and owner approval still apply."
-        ));
-    }
+    note_agent_change(state_dir, rel, &before, content).map_err(|err| err.to_string())?;
     Ok(format!(
-        "Wrote {rel}. This did not approve or deploy. Test, checks, and owner approval still apply."
+        "Wrote {rel}. This did not approve or deploy. The owner must confirm this change with vaulte confirm-build before any build. Test, checks, and owner approval still apply."
     ))
 }
 
