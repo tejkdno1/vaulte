@@ -64,7 +64,7 @@ Read next:
 ## Get the source
 
 ```
-git clone https://github.com/tejkdno1/keepstead.git vaulte
+git clone https://github.com/tejkdno1/vaulte.git
 cd vaulte
 cargo build -p vaulte
 ```
