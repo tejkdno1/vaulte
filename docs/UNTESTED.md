@@ -54,7 +54,6 @@ Milestone 1 to 5 Docker break tests were run on this Mac in this pass. A Mac pas
 
 - `scripts/linux-tests.sh` on Linux
 - AppArmor and host firewall checks listed in `docs/LINUX_TESTS.md`
-- CI workflow
 - Public HTTPS on ports 80 and 443, a real domain, and a public CA certificate
 - Host WireGuard on Linux, admin bound only to the WireGuard address, and a client on another machine
 - An off-machine restic destination

@@ -57,7 +57,6 @@ vaulte/
   Cargo.toml                 # workspace
   rust-toolchain.toml
   deny.toml                  # cargo audit / license policy
-  .github/workflows/ci.yml   # clippy, test, audit
   crates/
     cli/                     # clap commands
     runner/                  # Docker via bollard
@@ -81,7 +80,7 @@ vaulte/
 
 Our crates use `#![forbid(unsafe_code)]`.
 
-CI runs `cargo clippy`, `cargo test`, and `cargo audit`.
+Linux tests run on the owner's Linux machine with `scripts/linux-tests.sh`. GitHub Actions is not used.
 
 ## Platform: what works, what does not
 
