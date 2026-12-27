@@ -9,6 +9,7 @@ use crate::engine::EngineError;
 
 const PENDING: &str = "pending-build.json";
 const CONFIRMED: &str = "confirmed-build.json";
+const DELETED: &str = "deleted";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 struct PendingBuild {
@@ -20,11 +21,15 @@ struct PendingFile {
     sha256: String,
     before: String,
     after: String,
+    #[serde(default)]
+    removed: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 struct ConfirmedBuild {
     files: BTreeMap<String, String>,
+    #[serde(default)]
+    snapshots: BTreeMap<String, PendingFile>,
 }
 
 pub fn is_build_file(rel: &str) -> bool {
@@ -86,6 +91,7 @@ pub fn note_agent_change(
             sha256: hash_text(after),
             before: original,
             after: after.to_string(),
+            removed: false,
         },
     );
     write_pending(state_dir, &pending)
@@ -105,17 +111,12 @@ pub fn note_agent_build_file(
 }
 
 pub fn pending_build_text(state_dir: &Path) -> Result<String, EngineError> {
-    let pending = load_pending(state_dir).unwrap_or_default();
+    reopen_stale_confirmation(state_dir)?;
+    let mut pending = load_pending(state_dir).unwrap_or_default();
+    if !pending.files.is_empty() && refresh_pending_from_disk(state_dir, &mut pending)? {
+        write_pending(state_dir, &pending)?;
+    }
     if pending.files.is_empty() {
-        if let Ok(confirmed) = load_confirmed(state_dir)
-            && !confirmed.files.is_empty()
-            && verify_hashes(state_dir, &confirmed.files).is_err()
-        {
-            return Ok(
-                "Agent file changes: none pending, but a confirmed file hash no longer matches. The next build will be refused.\n"
-                    .into(),
-            );
-        }
         return Ok("Agent file changes: none pending\n".into());
     }
     let mut out = String::from(
@@ -123,7 +124,11 @@ pub fn pending_build_text(state_dir: &Path) -> Result<String, EngineError> {
     );
     for (path, file) in &pending.files {
         out.push_str(&format!("{path} sha256:{}\n", file.sha256));
-        out.push_str(&visible_diff(path, &file.before, &file.after));
+        if file.removed {
+            out.push_str(&visible_removed(path, &file.before));
+        } else {
+            out.push_str(&visible_diff(path, &file.before, &file.after));
+        }
         if !out.ends_with('\n') {
             out.push('\n');
         }
@@ -143,9 +148,10 @@ pub fn consume_build_confirmation(state_dir: &Path) -> Result<(), EngineError> {
 }
 
 pub fn confirm_build_files(state_dir: &Path, code: &str) -> Result<(), EngineError> {
+    reopen_stale_confirmation(state_dir)?;
     let mut pending = load_pending(state_dir).unwrap_or_default();
     if pending.files.is_empty() {
-        return Ok(());
+        return Err(EngineError::Message("nothing pending to confirm".into()));
     }
     if refresh_pending_from_disk(state_dir, &mut pending)? {
         write_pending(state_dir, &pending)?;
@@ -160,9 +166,10 @@ pub fn confirm_build_files(state_dir: &Path, code: &str) -> Result<(), EngineErr
             "confirm code does not match what was shown; expected {want}"
         )));
     }
-    verify_hashes(state_dir, &pending_hashes(&pending))?;
+    verify_pending(state_dir, &pending)?;
     let confirmed = ConfirmedBuild {
         files: pending_hashes(&pending),
+        snapshots: pending.files.clone(),
     };
     write_confirmed(state_dir, &confirmed)?;
     let path = state_dir.join(PENDING);
@@ -173,6 +180,7 @@ pub fn confirm_build_files(state_dir: &Path, code: &str) -> Result<(), EngineErr
 }
 
 pub fn require_build_files_confirmed(state_dir: &Path) -> Result<(), EngineError> {
+    reopen_stale_confirmation(state_dir)?;
     let pending = load_pending(state_dir).unwrap_or_default();
     if !pending.files.is_empty() {
         let names = pending.files.keys().cloned().collect::<Vec<_>>().join(", ");
@@ -183,7 +191,7 @@ pub fn require_build_files_confirmed(state_dir: &Path) -> Result<(), EngineError
     if let Ok(confirmed) = load_confirmed(state_dir)
         && !confirmed.files.is_empty()
     {
-        verify_hashes(state_dir, &confirmed.files)?;
+        verify_confirmed(state_dir, &confirmed)?;
     }
     Ok(())
 }
@@ -196,10 +204,33 @@ fn pending_hashes(pending: &PendingBuild) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn verify_hashes(state_dir: &Path, expected: &BTreeMap<String, String>) -> Result<(), EngineError> {
+fn verify_pending(state_dir: &Path, pending: &PendingBuild) -> Result<(), EngineError> {
+    verify_confirmed(
+        state_dir,
+        &ConfirmedBuild {
+            files: pending_hashes(pending),
+            snapshots: pending.files.clone(),
+        },
+    )
+}
+
+fn verify_confirmed(state_dir: &Path, confirmed: &ConfirmedBuild) -> Result<(), EngineError> {
     let root = app_dir(state_dir)?;
-    for (rel, want) in expected {
+    for (rel, want) in &confirmed.files {
+        let removed = confirmed
+            .snapshots
+            .get(rel)
+            .map(|file| file.removed)
+            .unwrap_or(want == DELETED);
         let path = root.join(rel);
+        if removed {
+            if path.exists() {
+                return Err(EngineError::Message(format!(
+                    "{rel} changed since the agent edit; the removed file is back"
+                )));
+            }
+            continue;
+        }
         let bytes = fs::read(&path).map_err(|err| {
             EngineError::Message(format!(
                 "{rel} changed or is missing since the agent edit ({err})"
@@ -213,6 +244,40 @@ fn verify_hashes(state_dir: &Path, expected: &BTreeMap<String, String>) -> Resul
         }
     }
     Ok(())
+}
+
+fn reopen_stale_confirmation(state_dir: &Path) -> Result<(), EngineError> {
+    let confirmed = load_confirmed(state_dir).unwrap_or_default();
+    if confirmed.files.is_empty() {
+        return Ok(());
+    }
+    if verify_confirmed(state_dir, &confirmed).is_ok() {
+        return Ok(());
+    }
+    let mut pending = load_pending(state_dir).unwrap_or_default();
+    let root = app_dir(state_dir)?;
+    for (rel, hash) in &confirmed.files {
+        let snapshot = confirmed
+            .snapshots
+            .get(rel)
+            .cloned()
+            .unwrap_or(PendingFile {
+                sha256: hash.clone(),
+                before: String::new(),
+                after: String::new(),
+                removed: hash == DELETED,
+            });
+        let mut file = snapshot;
+        file.before = if file.removed {
+            String::new()
+        } else {
+            file.after.clone()
+        };
+        apply_disk_state(&root, rel, &mut file);
+        pending.files.insert(rel.clone(), file);
+    }
+    write_pending(state_dir, &pending)?;
+    consume_build_confirmation(state_dir)
 }
 
 fn app_dir(state_dir: &Path) -> Result<PathBuf, EngineError> {
@@ -268,16 +333,38 @@ fn refresh_pending_from_disk(
     let root = app_dir(state_dir)?;
     let mut changed = false;
     for (rel, file) in pending.files.iter_mut() {
-        let path = root.join(rel);
-        let bytes = fs::read(&path).unwrap_or_default();
-        let got = format!("{:x}", Sha256::digest(&bytes));
-        if got != file.sha256 {
-            file.sha256 = got;
-            file.after = String::from_utf8_lossy(&bytes).into_owned();
+        let before_hash = file.sha256.clone();
+        let before_removed = file.removed;
+        apply_disk_state(&root, rel, file);
+        if file.sha256 != before_hash || file.removed != before_removed {
             changed = true;
         }
     }
     Ok(changed)
+}
+
+fn apply_disk_state(root: &Path, rel: &str, file: &mut PendingFile) {
+    let path = root.join(rel);
+    if !path.exists() {
+        file.removed = true;
+        file.after.clear();
+        file.sha256 = DELETED.into();
+        return;
+    }
+    let bytes = fs::read(&path).unwrap_or_default();
+    file.removed = false;
+    file.sha256 = format!("{:x}", Sha256::digest(&bytes));
+    file.after = String::from_utf8_lossy(&bytes).into_owned();
+}
+
+fn visible_removed(path: &str, before: &str) -> String {
+    let mut out = format!("--- {path}\n+++ {path}\nremoved\n");
+    for line in before.lines() {
+        out.push('-');
+        out.push_str(&visible(line));
+        out.push('\n');
+    }
+    out
 }
 
 fn visible_diff(path: &str, before: &str, after: &str) -> String {
@@ -509,6 +596,54 @@ mod tests {
             .unwrap_or("")
             .trim()
             .to_string()
+    }
+
+    #[test]
+    fn change_after_confirmation_discards_it_and_asks_for_a_new_code() {
+        let (state, app) = setup();
+        fs::write(app.join("main.py"), "print('agent')\n").unwrap();
+        note_agent_build_file(&state, "main.py", "print('agent')\n").unwrap();
+        let shown = pending_build_text(&state).unwrap();
+        let code = confirm_code_from(&shown);
+        confirm_build_files(&state, &code).unwrap();
+        fs::write(app.join("main.py"), "print('after-confirm')\n").unwrap();
+        require_build_files_confirmed(&state).unwrap_err();
+        let fresh = pending_build_text(&state).unwrap();
+        assert!(
+            fresh.contains("print('after-confirm')"),
+            "new diff was not shown: {fresh}"
+        );
+        assert!(fresh.contains("Confirm code:"), "{fresh}");
+        let new_code = confirm_code_from(&fresh);
+        assert_ne!(new_code, code);
+        confirm_build_files(&state, &code).unwrap_err();
+        confirm_build_files(&state, &new_code).unwrap();
+        require_build_files_confirmed(&state).unwrap();
+    }
+
+    #[test]
+    fn confirm_does_not_succeed_when_nothing_was_pending() {
+        let (state, _) = setup();
+        let err = confirm_build_files(&state, "abcd1234")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("nothing") || err.contains("pending"), "{err}");
+    }
+
+    #[test]
+    fn deleted_file_is_shown_as_removed_and_can_be_confirmed() {
+        let (state, app) = setup();
+        fs::write(app.join("main.py"), "print('agent')\n").unwrap();
+        note_agent_build_file(&state, "main.py", "print('agent')\n").unwrap();
+        fs::remove_file(app.join("main.py")).unwrap();
+        let shown = pending_build_text(&state).unwrap();
+        assert!(
+            shown.to_ascii_lowercase().contains("removed"),
+            "deleted file was not shown as removed: {shown}"
+        );
+        let code = confirm_code_from(&shown);
+        confirm_build_files(&state, &code).unwrap();
+        require_build_files_confirmed(&state).unwrap();
     }
 
     #[test]
