@@ -20,7 +20,7 @@ Bring the code. Let a person, an AI, or a coding agent work with it. Vaulte test
             allowed destinations only
 ```
 
-MCP and AI can read, explain, and propose. They cannot approve, deploy, or open a new path out. The running code can reach only what you already allowed.
+MCP and AI can read, explain, and propose. They cannot approve, deploy, or open a new path out. After you approve, the running code can reach only the destinations you allowed. A test records what the app tried during the requests listed in the review.
 
 Linux is untested. Nothing is approved for production.
 
@@ -38,7 +38,7 @@ Vaulte sits between the code and the outside world:
 | **AI** | Explain a block, suggest a change, work on a copy |
 | **MCP agents** | List boxes, read status and source, propose file edits |
 
-The promise stays the same: nothing goes live with a serious problem we can detect unless you knowingly allow it, and the running code can only reach what you approved.
+The tested promise is narrower: a deploy refuses a failed check unless you override it, and an approved running box can reach only the destinations you approved. A test only sees the requests it actually sent.
 
 Vaulte is not unhackable. Containers share a kernel. A host compromise, or a bug in Docker itself, can still break out. The design raises the cost of common mistakes and common attacks, and it fails closed when a guard is down.
 
@@ -47,8 +47,8 @@ Vaulte is not unhackable. Containers share a kernel. A host compromise, or a bug
 ## How a change moves
 
 1. **Bring the code.** A folder, a sample app, or work from an agent.
-2. **Test with fake data.** Vaulte records every outbound attempt.
-3. **Review in plain language.** New destinations come first.
+2. **Test with fake data.** Vaulte records outbound attempts from the test requests. If an agent changed the `Dockerfile` or a dependency file, read `vaulte confirm-build` and confirm before that build.
+3. **Review in plain language.** New destinations come first. The review lists the requests the test exercised.
 4. **You type the yes.** `APPROVE` is an owner action.
 5. **Run inside the guard.** Unapproved destinations are blocked and explained.
 
@@ -88,7 +88,7 @@ cargo build -p vaulte
 
 Cursor reads `.cursor/mcp.json`. Claude Code reads `.mcp.json`.
 
-An agent can list boxes, read status, review, traffic, memory, and source, and change files in the recorded app folder. Secrets, `.env` files, data, and logs stay hidden. After a file change, you still test, review, and type `APPROVE`.
+An agent can list boxes, read status, review, traffic, memory, and source, and change files in the recorded app folder. Secrets, `.env` files, data, and logs stay hidden. MCP writes stay inside the app folder and refuse a symlink, including a dangling one. If the agent changes a `Dockerfile` or dependency file, the next build waits until you run `vaulte confirm-build --confirm` after reading those files. App builds copy a filtered folder, so `.env` and key files stay out of the build context. After a file change, you still test, review, and type `APPROVE`.
 
 ### AI
 
@@ -133,7 +133,7 @@ cargo run -p vaulte -- approve --digest sha256:PASTE_DIGEST_HERE --accept-learne
 cargo run -p vaulte -- deploy
 ```
 
-Open `https://127.0.0.1:18443` with the local test certificate.
+Open the `https://127.0.0.1:` URL that deploy prints, with the local test certificate. Each box gets its own localhost port.
 
 Updates with no new destinations use `cargo run -p vaulte -- confirm` after the test. The five sample updates are in `examples/todo/README.md`.
 
@@ -193,3 +193,5 @@ scripts/install-scanners.sh
 | [`docs/UNTESTED.md`](docs/UNTESTED.md) | Tests and live checks still waiting |
 
 A Mac pass is a development result only. Production claims wait for a Linux pass of the matching tests.
+
+License: [MIT](LICENSE).

@@ -4,7 +4,7 @@ use std::process::Command;
 
 use crate::approve::{Running, load_approved, load_running, load_test};
 use crate::gate::check_summary;
-use crate::https::{HTTPS_HOST_PORT, ca_cert_path};
+use crate::https::{HTTPS_HOST_PORT, ca_cert_path, https_port_for};
 
 /// True only when Docker reports that named container as running.
 pub fn container_is_running(name: &str) -> bool {
@@ -52,7 +52,7 @@ pub fn status_text(state_dir: &Path) -> String {
     if let Some(running) = live_running(state_dir) {
         out.push_str(&format!("Running: {}\n", running.digest));
         let port = if running.front_port == 0 {
-            HTTPS_HOST_PORT
+            https_port_for(state_dir).unwrap_or(HTTPS_HOST_PORT)
         } else {
             running.front_port
         };

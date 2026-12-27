@@ -1,0 +1,7 @@
+{
+  "requests": [
+    {"method": "GET", "path": "/health"},
+    {"method": "GET", "path": "/"},
+    {"method": "POST", "path": "/", "body": "title=fake-test-item"}
+  ]
+}

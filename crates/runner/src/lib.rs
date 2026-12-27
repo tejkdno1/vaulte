@@ -2,6 +2,7 @@
 
 mod approve;
 mod backup;
+mod buildgate;
 mod engine;
 mod gate;
 mod guarded;
@@ -15,21 +16,30 @@ mod wireguard;
 pub use approve::{
     Approved, Running, TEST_KEY, TestRecord, approve_confirm, approve_keep_rules, approve_learned,
     confirm, confirm_ready, default_state_dir, deploy, load_approved, load_running, load_test,
-    review_text, rollback, run_test, run_test_app, state_dir_for_app, stop_running,
+    load_test_requests, review_text, rollback, run_test, run_test_app, state_dir_for_app,
+    stop_running,
 };
 
 pub use backup::{
     backup_app, backup_dest, backup_key_path, restore_app, restore_live, snapshot_matches_live,
 };
+pub use buildgate::{
+    confirm_build_files, is_build_file, note_agent_build_file, pending_build_text,
+    require_build_files_confirmed,
+};
 pub use engine::{
     BoxHandle, Engine, EngineError, ExecResult, FixtureImages, ProbeOutcome, Reach, StartedBox,
+    copy_build_context,
 };
 pub use gate::{
     add_override, check_summary, gate_allows, load_check, load_overrides, require_gate,
     run_check_for_test,
 };
 pub use guarded::{BoxStartOptions, FRONT_HOST_PORT, GuardConfig, GuardedBox};
-pub use https::{CADDY_IMAGE, HTTPS_HOST_PORT, ca_cert_path, caddy_listen_port, ensure_local_cert};
+pub use https::{
+    CADDY_IMAGE, HTTPS_HOST_PORT, ca_cert_path, caddy_listen_port, ensure_local_cert,
+    https_port_for,
+};
 pub use memory::{MemoryStore, record_box_approval, record_box_deleted};
 pub use profile::{
     BoxProfile, HARDENED_CPU_NANOS, HARDENED_MEMORY_BYTES, HARDENED_PIDS, NetworkKind, RUNTIME_UID,

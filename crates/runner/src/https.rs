@@ -1,4 +1,6 @@
+use std::collections::BTreeSet;
 use std::fs;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -9,6 +11,58 @@ pub const HTTPS_HOST_PORT: u16 = 18443;
 pub const CADDY_IMAGE: &str =
     "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7";
 const CADDY_LISTEN_PORT: u16 = 8443;
+
+pub fn https_port_for(state_dir: &Path) -> Result<u16, EngineError> {
+    fs::create_dir_all(state_dir).map_err(|err| EngineError::Message(err.to_string()))?;
+    let claimed = claimed_ports(state_dir);
+    if let Some(port) = stored_port(state_dir)
+        && !claimed.contains(&port)
+    {
+        return Ok(port);
+    }
+    for port in HTTPS_HOST_PORT..HTTPS_HOST_PORT.saturating_add(200) {
+        if claimed.contains(&port) {
+            continue;
+        }
+        if port_free(port) {
+            fs::write(state_dir.join("https-port"), format!("{port}\n"))
+                .map_err(|err| EngineError::Message(err.to_string()))?;
+            return Ok(port);
+        }
+    }
+    Err(EngineError::Message(
+        "no free localhost HTTPS port is available for this box".into(),
+    ))
+}
+
+fn stored_port(state_dir: &Path) -> Option<u16> {
+    let text = fs::read_to_string(state_dir.join("https-port")).ok()?;
+    text.trim().parse().ok()
+}
+
+fn claimed_ports(state_dir: &Path) -> BTreeSet<u16> {
+    let mut claimed = BTreeSet::new();
+    let Some(parent) = state_dir.parent() else {
+        return claimed;
+    };
+    let Ok(entries) = fs::read_dir(parent) else {
+        return claimed;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path == state_dir || !path.is_dir() {
+            continue;
+        }
+        if let Some(port) = stored_port(&path) {
+            claimed.insert(port);
+        }
+    }
+    claimed
+}
+
+fn port_free(port: u16) -> bool {
+    TcpListener::bind(("127.0.0.1", port)).is_ok()
+}
 
 pub fn tls_dir(state_dir: &Path) -> PathBuf {
     vaulte_support_dir()
@@ -184,5 +238,24 @@ mod tests {
         assert!(!text.to_ascii_lowercase().contains("acme"));
         assert!(!text.contains("letsencrypt"));
         assert!(!text.contains(":443"));
+    }
+
+    #[test]
+    fn each_box_gets_its_own_https_port() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("vaulte-ports-{nanos}"));
+        let first = root.join("box-a");
+        let second = root.join("box-b");
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        let port_a = https_port_for(&first).unwrap();
+        let port_b = https_port_for(&second).unwrap();
+        assert_ne!(
+            port_a, port_b,
+            "two boxes were given the same HTTPS port {port_a}"
+        );
     }
 }

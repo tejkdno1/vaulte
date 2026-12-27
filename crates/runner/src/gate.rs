@@ -94,6 +94,7 @@ pub fn ensure_check(state_dir: &Path, digest: &str) -> Result<CheckReport, Engin
             used_test_key: true,
             fake_data: true,
             app_dir: stale.app_dir,
+            exercised: Vec::new(),
         };
         return run_check_for_test(state_dir, &test, None, None);
     }

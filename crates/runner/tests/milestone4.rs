@@ -3,8 +3,8 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use vaulte_runner::{
-    Engine, HTTPS_HOST_PORT, approve_keep_rules, approve_learned, ca_cert_path, caddy_listen_port,
-    confirm, deploy, load_running, review_text, rollback, run_test_app, stop_running,
+    Engine, approve_keep_rules, approve_learned, ca_cert_path, caddy_listen_port, confirm, deploy,
+    load_running, review_text, rollback, run_test_app, stop_running,
 };
 
 fn todo_dir(version: &str) -> PathBuf {
@@ -49,8 +49,16 @@ fn http_get(dir: &Path, path: &str) -> String {
     try_http_get(dir, path).unwrap_or_default()
 }
 
+fn box_port(dir: &Path) -> u16 {
+    load_running(dir)
+        .ok()
+        .map(|running| running.front_port)
+        .filter(|port| *port != 0)
+        .unwrap_or(18443)
+}
+
 fn try_http_get(dir: &Path, path: &str) -> Option<String> {
-    let url = format!("https://127.0.0.1:{HTTPS_HOST_PORT}{path}");
+    let url = format!("https://127.0.0.1:{}{path}", box_port(dir));
     let output = Command::new("curl")
         .args([
             "-fsS",
@@ -71,7 +79,7 @@ fn try_http_get(dir: &Path, path: &str) -> Option<String> {
 }
 
 fn http_post(dir: &Path, path: &str, form: &str) -> String {
-    let url = format!("https://127.0.0.1:{HTTPS_HOST_PORT}{path}");
+    let url = format!("https://127.0.0.1:{}{path}", box_port(dir));
     let output = Command::new("curl")
         .args([
             "-fsS",

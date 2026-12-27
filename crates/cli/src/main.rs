@@ -11,12 +11,12 @@ use vaulte_ai::{
 use vaulte_runner::{
     Engine, HTTPS_HOST_PORT, MemoryStore, add_override, approve_keep_rules, approve_learned,
     backup_app, backup_dest, backup_key_path, ca_cert_path, check_summary,
-    cleanup_all_stale_runtime_secrets, clear_stale_running, confirm, default_state_dir,
-    delete_secret, deploy, docker_handshake_check, drop_running_record, export_identity,
-    gate_allows, identity_path, list_secrets, live_running, load_test, prepare_wireguard,
-    restore_app, restore_live, review_text, rollback, run_check_for_test, run_test, run_test_app,
-    set_secret, snapshot_matches_live, state_dir_for_app, status_text, stop_running,
-    wipe_runtime_secrets,
+    cleanup_all_stale_runtime_secrets, clear_stale_running, confirm, confirm_build_files,
+    default_state_dir, delete_secret, deploy, docker_handshake_check, drop_running_record,
+    export_identity, gate_allows, identity_path, list_secrets, live_running, load_test,
+    pending_build_text, prepare_wireguard, restore_app, restore_live, review_text, rollback,
+    run_check_for_test, run_test, run_test_app, set_secret, snapshot_matches_live,
+    state_dir_for_app, status_text, stop_running, wipe_runtime_secrets,
 };
 
 #[derive(Parser)]
@@ -53,6 +53,11 @@ enum Commands {
     },
     /// Show the plain-language summary. New destinations come first.
     Review,
+    /// Show agent edits to Dockerfile or dependency files. Needs --confirm before any build.
+    ConfirmBuild {
+        #[arg(long, default_value_t = false)]
+        confirm: bool,
+    },
     /// Approve the tested image and keep current rules. No digest to copy.
     Confirm,
     /// Approve the tested digest.
@@ -327,6 +332,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         Commands::Review => {
             print!("{}", review_text(&state_dir)?);
+        }
+        Commands::ConfirmBuild { confirm } => {
+            print!("{}", pending_build_text(&state_dir)?);
+            if confirm {
+                confirm_build_files(&state_dir)?;
+                println!("Confirmed build files. The next test may build them.");
+            } else {
+                println!("No build started. Pass --confirm after you have read these files.");
+            }
         }
         Commands::Confirm => {
             let engine = Engine::connect()?;

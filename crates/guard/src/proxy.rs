@@ -43,7 +43,7 @@ async fn handle_client(
             return Ok(());
         }
         filled += n;
-        if buf[..filled].windows(4).any(|w| w == b"\r\n\r\n") {
+        if header_end(&buf[..filled]).is_some() {
             break;
         }
         if filled == buf.len() {
@@ -51,7 +51,11 @@ async fn handle_client(
             return Ok(());
         }
     }
-    let header_text = String::from_utf8_lossy(&buf[..filled]).into_owned();
+    let Some(end) = header_end(&buf[..filled]) else {
+        write_http(&mut client, 400, "request too large").await?;
+        return Ok(());
+    };
+    let header_text = String::from_utf8_lossy(&buf[..end]).into_owned();
     let mut lines = header_text.split("\r\n");
     let request_line = lines.next().unwrap_or("");
     let mut parts = request_line.split_whitespace();
@@ -70,7 +74,14 @@ async fn handle_client(
                 host: &host,
                 port,
                 connect: true,
-                preface: None,
+                preface: {
+                    let leftover = buf[end..filled].to_vec();
+                    if leftover.is_empty() {
+                        None
+                    } else {
+                        Some(leftover)
+                    }
+                },
             },
         )
         .await;
@@ -95,7 +106,7 @@ async fn handle_client(
         (host, port, target.to_string())
     };
 
-    let rewritten = rewrite_request(&header_text, &origin_target);
+    let rewritten = request_preface(&buf[..filled], &origin_target);
     tunnel(
         client,
         &policy,
@@ -208,7 +219,8 @@ async fn tunnel(
         client
             .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             .await?;
-    } else if let Some(bytes) = preface {
+    }
+    if let Some(bytes) = preface {
         remote.write_all(&bytes).await?;
     }
 
@@ -264,5 +276,42 @@ fn mode_name(policy: &Policy) -> &'static str {
     match policy.mode {
         crate::policy::Mode::Record => "record",
         crate::policy::Mode::Enforce => "enforce",
+    }
+}
+
+fn header_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map(|at| at + 4)
+}
+
+fn request_preface(buf: &[u8], origin_target: &str) -> Vec<u8> {
+    let end = header_end(buf).unwrap_or(buf.len());
+    let header_text = String::from_utf8_lossy(&buf[..end]);
+    let mut preface = rewrite_request(&header_text, origin_target);
+    preface.extend_from_slice(&buf[end..]);
+    preface
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn already_read_post_body_stays_with_the_rewritten_headers() {
+        let request = b"POST http://example.com/save HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 11\r\n\r\nhello=world";
+        let preface = request_preface(request, "/save");
+        assert!(
+            preface
+                .windows(b"hello=world".len())
+                .any(|w| w == b"hello=world"),
+            "guard dropped the POST body that was already read: {}",
+            String::from_utf8_lossy(&preface)
+        );
+        assert!(
+            preface.starts_with(b"POST /save HTTP/1.1\r\n"),
+            "{}",
+            String::from_utf8_lossy(&preface)
+        );
     }
 }

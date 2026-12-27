@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -448,7 +449,10 @@ impl Engine {
             .and_then(|name| name.to_str())
             .unwrap_or("app");
         let tag = format!("vaulte-app-{name}:local");
-        build_image(dir, &tag)?;
+        let staging = filtered_build_dir(dir)?;
+        let built = build_image(&staging, &tag);
+        let _ = fs::remove_dir_all(&staging);
+        built?;
         let digest = self.image_id(&tag).await?;
         Ok((tag, digest))
     }
@@ -989,6 +993,69 @@ fn unique_name(prefix: &str) -> String {
     format!("{prefix}-{nanos}-{seq}")
 }
 
+pub fn copy_build_context(src: &Path, dest: &Path) -> Result<(), EngineError> {
+    copy_filtered(src, dest)
+}
+
+fn filtered_build_dir(src: &Path) -> Result<PathBuf, EngineError> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dest = std::env::temp_dir().join(format!("vaulte-build-{nanos}"));
+    copy_filtered(src, &dest)?;
+    Ok(dest)
+}
+
+fn copy_filtered(src: &Path, dest: &Path) -> Result<(), EngineError> {
+    fs::create_dir_all(dest).map_err(|err| EngineError::Message(err.to_string()))?;
+    for entry in fs::read_dir(src).map_err(|err| EngineError::Message(err.to_string()))? {
+        let entry = entry.map_err(|err| EngineError::Message(err.to_string()))?;
+        let name = entry.file_name();
+        let name_text = name.to_string_lossy();
+        if skip_build_name(&name_text) {
+            continue;
+        }
+        let from = entry.path();
+        let meta =
+            fs::symlink_metadata(&from).map_err(|err| EngineError::Message(err.to_string()))?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let to = dest.join(&name);
+        if meta.is_dir() {
+            copy_filtered(&from, &to)?;
+        } else if meta.is_file() {
+            fs::copy(&from, &to).map_err(|err| EngineError::Message(err.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+fn skip_build_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == ".git"
+        || lower == "target"
+        || lower == ".vaulte"
+        || lower == "__pycache__"
+        || lower == ".env"
+        || lower.starts_with(".env.")
+        || lower == "id_rsa"
+        || lower == "id_ed25519"
+        || lower == "credentials.json"
+        || lower == "secrets.json"
+        || lower == "secret.key"
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.ends_with(".age")
+        || lower == "data"
+        || lower == "logs"
+        || lower == "secrets"
+        || lower == "age-identity"
+        || lower == "run-secrets"
+        || lower == "restic-password"
+}
+
 fn build_image(context: &Path, tag: &str) -> Result<(), EngineError> {
     build_image_file(context, &context.join("Dockerfile"), tag)
 }
@@ -1013,4 +1080,41 @@ fn build_image_file(context: &Path, dockerfile: &Path, tag: &str) -> Result<(), 
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn build_context_keeps_env_and_keys_out() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let src = std::env::temp_dir().join(format!("vaulte-build-src-{nanos}"));
+        let dest = std::env::temp_dir().join(format!("vaulte-build-dest-{nanos}"));
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("Dockerfile"), "FROM scratch\n").unwrap();
+        fs::write(src.join("app.py"), "print('ok')\n").unwrap();
+        fs::write(src.join(".env"), "SECRET=hide-me\n").unwrap();
+        fs::write(src.join("server.pem"), "not-a-real-key\n").unwrap();
+        fs::write(src.join("id_rsa"), "not-a-real-key\n").unwrap();
+        copy_build_context(&src, &dest).unwrap();
+        assert!(dest.join("Dockerfile").is_file());
+        assert!(dest.join("app.py").is_file());
+        assert!(
+            !dest.join(".env").exists(),
+            ".env entered the build context"
+        );
+        assert!(
+            !dest.join("server.pem").exists(),
+            "a key entered the build context"
+        );
+        assert!(
+            !dest.join("id_rsa").exists(),
+            "a private key entered the build context"
+        );
+    }
 }

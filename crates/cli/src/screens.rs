@@ -5,7 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use vaulte_ai::config_from_env;
 use vaulte_runner::{
-    HTTPS_HOST_PORT, backup_dest, live_running, load_approved, load_check, load_test,
+    HTTPS_HOST_PORT, backup_dest, https_port_for, live_running, load_approved, load_check,
+    load_test,
 };
 
 use crate::files::{changed_files, folder_label, tested_file_names};
@@ -131,12 +132,12 @@ pub fn gather(state_dir: &Path) -> Facts {
         .as_ref()
         .map(|running| {
             if running.front_port == 0 {
-                HTTPS_HOST_PORT
+                https_port_for(state_dir).unwrap_or(HTTPS_HOST_PORT)
             } else {
                 running.front_port
             }
         })
-        .unwrap_or(HTTPS_HOST_PORT);
+        .unwrap_or_else(|| https_port_for(state_dir).unwrap_or(HTTPS_HOST_PORT));
     let answering = live.is_some() && port_open(port);
     let check = load_check(state_dir).ok();
     let serious = check

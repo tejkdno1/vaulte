@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use vaulte_ai::redact_text;
-use vaulte_runner::{MemoryStore, load_test, review_text, status_text, traffic_text};
+use vaulte_runner::{
+    MemoryStore, is_build_file, load_test, note_agent_build_file, review_text, status_text,
+    traffic_text,
+};
 
 use crate::boxes::{find_box, list_boxes};
 
@@ -209,7 +212,8 @@ fn help_text() -> String {
     "Vaulte MCP for coding agents.\n\
      You can list boxes, read status, review, traffic, one box's memory, and app source, and change app source files.\n\
      You can request a link. You cannot confirm, approve, deploy, override, change rules, or read or write secrets.\n\
-     After a file change, the owner still tests, reviews, and types APPROVE before anything goes live."
+     After a file change, the owner still tests, reviews, and types APPROVE before anything goes live.\n\
+     Dockerfile and dependency edits wait for vaulte confirm-build before any build. Writes never follow a symlink."
         .into()
 }
 
@@ -323,20 +327,43 @@ fn write_file(state_dir: &Path, rel: &str, content: &str) -> Result<String, Stri
     if looks_secret(content) {
         return Err("Refusing to write secret-looking content.".into());
     }
-    let path = safe_app_path(&app_dir(state_dir)?, rel, true)?;
-    if path.exists() {
-        let meta = fs::symlink_metadata(&path).map_err(|err| err.to_string())?;
-        if meta.file_type().is_symlink() {
-            return Err(format!("Refusing to write through a symlink: {rel}"));
-        }
-    }
+    let root = app_dir(state_dir)?;
+    let path = safe_app_path(&root, rel, true)?;
+    refuse_symlink(&root, &path, rel)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        refuse_symlink(&root, &path, rel)?;
     }
     fs::write(&path, content).map_err(|err| err.to_string())?;
+    if is_build_file(rel) {
+        note_agent_build_file(state_dir, rel, content).map_err(|err| err.to_string())?;
+        return Ok(format!(
+            "Wrote {rel}. This did not approve or deploy. The owner must confirm this build file with vaulte confirm-build before any build. Test, checks, and owner approval still apply."
+        ));
+    }
     Ok(format!(
         "Wrote {rel}. This did not approve or deploy. Test, checks, and owner approval still apply."
     ))
+}
+
+fn refuse_symlink(root: &Path, path: &Path, rel: &str) -> Result<(), String> {
+    let root = root
+        .canonicalize()
+        .map_err(|err| format!("App folder cannot be resolved: {err}"))?;
+    let mut current = root.clone();
+    let relative = path.strip_prefix(&root).unwrap_or(path);
+    for component in relative.components() {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!("Refusing to write through a symlink: {rel}"));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    Ok(())
 }
 
 fn safe_app_path(root: &Path, rel: &str, writing: bool) -> Result<PathBuf, String> {
@@ -355,7 +382,14 @@ fn safe_app_path(root: &Path, rel: &str, writing: bool) -> Result<PathBuf, Strin
         .canonicalize()
         .map_err(|err| format!("App folder cannot be resolved: {err}"))?;
     let candidate = root.join(trimmed);
-    if candidate.exists() {
+    if writing {
+        if fs::symlink_metadata(&candidate)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(format!("Refusing to write through a symlink: {rel}"));
+        }
+    } else if candidate.exists() {
         let real = candidate
             .canonicalize()
             .map_err(|err| format!("Refusing path {rel}: {err}"))?;
@@ -363,6 +397,12 @@ fn safe_app_path(root: &Path, rel: &str, writing: bool) -> Result<PathBuf, Strin
             return Err(format!("Refusing path outside the app folder: {rel}"));
         }
         return Ok(real);
+    }
+    if !writing && !candidate.exists() {
+        return Err(format!("{rel} is missing."));
+    }
+    if candidate.exists() && !writing {
+        return Ok(candidate);
     }
     if !writing {
         return Err(format!("{rel} is missing."));

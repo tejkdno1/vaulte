@@ -168,3 +168,49 @@ fn refuses_secrets_escape_and_owner_actions() {
     assert_eq!(confirm["result"]["isError"], true);
     assert!(text(&confirm).contains("cannot confirm"));
 }
+
+#[test]
+fn write_never_follows_a_dangling_symlink() {
+    let (state, app) = setup();
+    let outside = app.parent().unwrap().join("outside-created.txt");
+    let _ = fs::remove_file(&outside);
+    std::os::unix::fs::symlink(&outside, app.join("escape.txt")).unwrap();
+    let wrote = call(
+        &state,
+        "vaulte_write_file",
+        json!({ "box": "todo", "path": "escape.txt", "content": "escaped\n" }),
+    );
+    assert_eq!(wrote["result"]["isError"], true, "{}", text(&wrote));
+    assert!(
+        !outside.exists(),
+        "MCP write followed a dangling symlink and created {}",
+        outside.display()
+    );
+}
+
+#[test]
+fn agent_dockerfile_edit_must_be_confirmed_before_build() {
+    let (state, app) = setup();
+    fs::write(app.join("Dockerfile"), "FROM scratch\n").unwrap();
+    let wrote = text(&call(
+        &state,
+        "vaulte_write_file",
+        json!({
+            "box": "todo",
+            "path": "Dockerfile",
+            "content": "FROM scratch\nRUN echo pwned\n"
+        }),
+    ));
+    assert!(wrote.contains("did not approve or deploy"), "{wrote}");
+    let err = vaulte_runner::require_build_files_confirmed(&state)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("confirm") || err.contains("Dockerfile"),
+        "{err}"
+    );
+    let shown = vaulte_runner::pending_build_text(&state).unwrap();
+    assert!(shown.contains("Dockerfile"), "{shown}");
+    vaulte_runner::confirm_build_files(&state).unwrap();
+    vaulte_runner::require_build_files_confirmed(&state).unwrap();
+}

@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::buildgate::require_build_files_confirmed;
 use crate::engine::{Engine, EngineError};
 use crate::guarded::{BoxStartOptions, GuardConfig};
 use crate::https::{
-    HTTPS_HOST_PORT, ca_cert_path, caddy_listen_port, ensure_local_cert, write_caddyfile,
+    ca_cert_path, caddy_listen_port, ensure_local_cert, https_port_for, write_caddyfile,
 };
 
 pub const TEST_KEY: &str = "vaulte-test-key-not-for-production";
@@ -22,6 +23,8 @@ pub struct TestRecord {
     pub fake_data: bool,
     #[serde(default)]
     pub app_dir: String,
+    #[serde(default)]
+    pub exercised: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -89,6 +92,7 @@ pub async fn run_test(
     variant: &str,
 ) -> Result<TestRecord, EngineError> {
     fs::create_dir_all(state_dir).map_err(|err| EngineError::Message(err.to_string()))?;
+    require_build_files_confirmed(state_dir)?;
     let dir = if variant == "v2" {
         Engine::workspace_root().join("fixtures/python-hello-outbound-v2")
     } else {
@@ -104,6 +108,7 @@ pub async fn run_test_app(
     app_dir: &Path,
 ) -> Result<TestRecord, EngineError> {
     fs::create_dir_all(state_dir).map_err(|err| EngineError::Message(err.to_string()))?;
+    require_build_files_confirmed(state_dir)?;
     let (_tag, digest) = engine.build_python_app(app_dir).await?;
     finish_test(engine, state_dir, digest, true, app_dir).await
 }
@@ -141,28 +146,12 @@ async fn finish_test(
             options,
         )
         .await?;
-    let probe = if folder_app {
-        boxed
-            .app
-            .python(
-                r#"
-import urllib.request
-print(urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=8).read().decode())
-print(urllib.request.urlopen("http://127.0.0.1:8080/", timeout=20).read().decode())
-"#,
-            )
-            .await?
-    } else {
-        boxed
-            .app
-            .python(
-                r#"
-import urllib.request
-print(urllib.request.urlopen("http://127.0.0.1:8080/touch", timeout=8).read().decode())
-"#,
-            )
-            .await?
-    };
+    let specs = load_test_request_specs(app_dir, folder_app)?;
+    let exercised = specs
+        .iter()
+        .map(|item| format!("{} {}", item.method, item.path))
+        .collect::<Vec<_>>();
+    let probe = boxed.app.python(&probe_script(&specs)).await?;
     let events = boxed.events();
     boxed.cleanup().await.ok();
     if folder_app {
@@ -188,6 +177,7 @@ print(urllib.request.urlopen("http://127.0.0.1:8080/touch", timeout=8).read().de
         app_dir: vaulte_checks::resolve_app_dir(app_dir)
             .to_string_lossy()
             .into_owned(),
+        exercised,
     };
     write_json(&state_dir.join("last-test.json"), &record)?;
     fs::write(state_dir.join("last-test-events.jsonl"), events)
@@ -232,6 +222,14 @@ pub fn review_text(state_dir: &Path) -> Result<String, EngineError> {
     }
     out.push_str(&format!("\nTested image: {}\n", test.digest));
     out.push_str("Test run: record mode, fake data, test key\n");
+    out.push_str("Exercised:\n");
+    if test.exercised.is_empty() {
+        out.push_str("- none recorded\n");
+    } else {
+        for item in &test.exercised {
+            out.push_str(&format!("- {item}\n"));
+        }
+    }
     out.push_str("Unapproved destinations were answered locally and not sent to the internet.\n");
     out.push_str("This local answer cannot simulate the real certificate, status, body, availability, or side effects of the destination.\n");
     match &approved {
@@ -259,6 +257,169 @@ pub fn review_text(state_dir: &Path) -> Result<String, EngineError> {
     out.push_str(&crate::gate::check_summary(state_dir));
     out.push_str("Linux is untested. Nothing is approved for production.\n");
     Ok(out)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TestRequest {
+    method: String,
+    path: String,
+    body: String,
+    content_type: String,
+}
+
+pub fn load_test_requests(app_dir: &Path, folder_app: bool) -> Vec<String> {
+    load_test_request_specs(app_dir, folder_app)
+        .unwrap_or_else(|_| default_test_requests(folder_app))
+        .into_iter()
+        .map(|item| format!("{} {}", item.method, item.path))
+        .collect()
+}
+
+fn default_test_requests(folder_app: bool) -> Vec<TestRequest> {
+    if folder_app {
+        vec![
+            TestRequest {
+                method: "GET".into(),
+                path: "/health".into(),
+                body: String::new(),
+                content_type: String::new(),
+            },
+            TestRequest {
+                method: "GET".into(),
+                path: "/".into(),
+                body: String::new(),
+                content_type: String::new(),
+            },
+        ]
+    } else {
+        vec![TestRequest {
+            method: "GET".into(),
+            path: "/touch".into(),
+            body: String::new(),
+            content_type: String::new(),
+        }]
+    }
+}
+
+fn load_test_request_specs(
+    app_dir: &Path,
+    folder_app: bool,
+) -> Result<Vec<TestRequest>, EngineError> {
+    let mut requests = default_test_requests(folder_app);
+    let path = app_dir.join("vaulte-test.json");
+    if !path.is_file() {
+        return Ok(requests);
+    }
+    let text = fs::read_to_string(&path).map_err(|err| EngineError::Message(err.to_string()))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|err| EngineError::Message(err.to_string()))?;
+    let Some(items) = value.get("requests").and_then(|item| item.as_array()) else {
+        return Err(EngineError::Message(
+            "vaulte-test.json needs a requests list".into(),
+        ));
+    };
+    for item in items {
+        let method = item
+            .get("method")
+            .and_then(|value| value.as_str())
+            .unwrap_or("GET")
+            .to_ascii_uppercase();
+        if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
+            return Err(EngineError::Message(format!(
+                "vaulte-test.json method {method} is not allowed"
+            )));
+        }
+        let path = item
+            .get("path")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        if !safe_test_path(&path) {
+            return Err(EngineError::Message(format!(
+                "vaulte-test.json path {path} is not a simple local path"
+            )));
+        }
+        let body = item
+            .get("body")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        if body.len() > 8_192 {
+            return Err(EngineError::Message(
+                "vaulte-test.json body is too large".into(),
+            ));
+        }
+        let content_type = item
+            .get("content_type")
+            .and_then(|value| value.as_str())
+            .unwrap_or(if body.is_empty() {
+                ""
+            } else {
+                "application/x-www-form-urlencoded"
+            })
+            .to_string();
+        if content_type.contains('\n') || content_type.contains('\r') {
+            return Err(EngineError::Message(
+                "vaulte-test.json content_type is not allowed".into(),
+            ));
+        }
+        let request = TestRequest {
+            method,
+            path,
+            body,
+            content_type,
+        };
+        if !requests
+            .iter()
+            .any(|existing| existing.method == request.method && existing.path == request.path)
+        {
+            requests.push(request);
+        }
+    }
+    Ok(requests)
+}
+
+fn safe_test_path(path: &str) -> bool {
+    path.starts_with('/')
+        && path.len() <= 200
+        && !path.contains("..")
+        && path.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(
+                    byte,
+                    b'/' | b'-' | b'_' | b'.' | b'~' | b'?' | b'=' | b'&' | b'%' | b':'
+                )
+        })
+}
+
+fn probe_script(requests: &[TestRequest]) -> String {
+    let mut out = String::from("import urllib.request\nimport urllib.error\n");
+    for request in requests {
+        let data = if request.body.is_empty() {
+            "None".into()
+        } else {
+            let encoded = serde_json::to_string(&request.body).unwrap_or_else(|_| "\"\"".into());
+            format!("{encoded}.encode()")
+        };
+        out.push_str(&format!(
+            "req = urllib.request.Request('http://127.0.0.1:8080{}', data={}, method={:?})\n",
+            request.path, data, request.method
+        ));
+        if !request.content_type.is_empty() {
+            out.push_str(&format!(
+                "req.add_header('Content-Type', {:?})\n",
+                request.content_type
+            ));
+        }
+        out.push_str(&format!(
+            "print('EXERCISED {} {}')\n",
+            request.method, request.path
+        ));
+        out.push_str(
+            "try:\n    resp = urllib.request.urlopen(req, timeout=20)\n    print(resp.read().decode())\nexcept urllib.error.HTTPError as err:\n    print(err.read().decode())\nexcept Exception as err:\n    print(err)\n",
+        );
+    }
+    out
 }
 
 pub fn confirm_ready(state_dir: &Path) -> Result<TestRecord, EngineError> {
@@ -476,19 +637,20 @@ async fn attach_https(
         .await?;
     let tls_dir = ensure_local_cert(state_dir)?;
     write_caddyfile(state_dir, &app_ip)?;
+    let host_port = https_port_for(state_dir)?;
     let proxy = engine
         .start_caddy(
             &door,
             &boxed.internal,
             &tls_dir,
-            HTTPS_HOST_PORT,
+            host_port,
             caddy_listen_port(),
         )
         .await?;
     boxed.front = Some(proxy);
     boxed.door = Some(door);
-    boxed.front_port = Some(HTTPS_HOST_PORT);
-    wait_https(state_dir, HTTPS_HOST_PORT).await
+    boxed.front_port = Some(host_port);
+    wait_https(state_dir, host_port).await
 }
 
 async fn wait_https(state_dir: &Path, port: u16) -> Result<(), EngineError> {
@@ -607,4 +769,54 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, EngineError
     let text = fs::read_to_string(path)
         .map_err(|err| EngineError::Message(format!("missing {}: {err}", path.display())))?;
     serde_json::from_str(&text).map_err(|err| EngineError::Message(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_state() -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("vaulte-review-{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn review_says_what_the_test_exercised() {
+        let dir = temp_state();
+        fs::write(
+            dir.join("last-test.json"),
+            r#"{"digest":"sha256:abc","destinations":[],"mode":"record","used_test_key":true,"fake_data":true,"app_dir":"/tmp/app","exercised":["GET /health","POST /save"]}"#,
+        )
+        .unwrap();
+        let text = review_text(&dir).unwrap();
+        assert!(text.contains("Exercised:"), "{text}");
+        assert!(text.contains("GET /health"), "{text}");
+        assert!(text.contains("POST /save"), "{text}");
+    }
+
+    #[test]
+    fn app_can_define_test_requests() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let app = std::env::temp_dir().join(format!("vaulte-requests-{nanos}"));
+        fs::create_dir_all(&app).unwrap();
+        fs::write(
+            app.join("vaulte-test.json"),
+            r#"{"requests":[{"method":"GET","path":"/health"},{"method":"POST","path":"/save","body":"title=fake"}]}"#,
+        )
+        .unwrap();
+        let requests = load_test_requests(&app, true);
+        assert!(
+            requests.iter().any(|item| item == "POST /save"),
+            "{requests:?}"
+        );
+    }
 }

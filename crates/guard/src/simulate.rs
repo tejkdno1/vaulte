@@ -87,9 +87,7 @@ pub async fn answer_https(client: TcpStream, ca: &TestCa, host: &str) -> std::io
     client
         .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         .await?;
-    let config = ca
-        .server_config(host)
-        .map_err(std::io::Error::other)?;
+    let config = ca.server_config(host).map_err(std::io::Error::other)?;
     let acceptor = TlsAcceptor::from(config);
     let mut tls = acceptor.accept(client).await?;
     let mut buf = vec![0u8; 8192];
